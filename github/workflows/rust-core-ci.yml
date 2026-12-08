@@ -1,0 +1,32 @@
+
+name: Rust Core CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Extract project archive
+        run: |
+          mkdir extracted
+          unzip -q *.zip -d extracted
+
+      - name: Find Cargo project
+        run: |
+          MANIFEST=$(find extracted -name Cargo.toml -print -quit)
+          test -n "$MANIFEST"
+          echo "MANIFEST=$MANIFEST" >> "$GITHUB_ENV"
+
+      - name: Run Rust tests
+        run: cargo test --manifest-path "$MANIFEST"
+        
