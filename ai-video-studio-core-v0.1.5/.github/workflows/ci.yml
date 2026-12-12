@@ -1,6 +1,7 @@
 name: AI Video Studio Core v0.1.5
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "Cargo.toml"
