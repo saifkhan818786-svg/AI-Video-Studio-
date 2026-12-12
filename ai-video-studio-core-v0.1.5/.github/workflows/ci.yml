@@ -1,0 +1,53 @@
+name: AI Video Studio Core v0.1.5
+
+on:
+  push:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "tests/**"
+      - "migrations/**"
+      - "schema_fingerprint.txt"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - "tests/**"
+      - "migrations/**"
+      - "schema_fingerprint.txt"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Record toolchain versions
+        run: |
+          python --version
+          python -c "import sqlite3; print('SQLite', sqlite3.sqlite_version)"
+          rustc --version
+          cargo --version
+      - name: Run Python SQL, schema fingerprint, and B2 tests
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Rust unit and integration tests
+        run: cargo test --locked --all-targets
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings

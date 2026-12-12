@@ -10,6 +10,7 @@ on:
       - "ai-video-studio-core-v0.1.5/migrations/**"
       - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
       - "ai-video-studio-core-v0.1.5/*.py"
+      - "ai-video-studio-core-v0.1.5/.github/workflows/**"
       - ".github/workflows/ai-video-studio-core-v015.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "ai-video-studio-core-v0.1.5/migrations/**"
       - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
       - "ai-video-studio-core-v0.1.5/*.py"
+      - "ai-video-studio-core-v0.1.5/.github/workflows/**"
       - ".github/workflows/ai-video-studio-core-v015.yml"
 
 permissions:

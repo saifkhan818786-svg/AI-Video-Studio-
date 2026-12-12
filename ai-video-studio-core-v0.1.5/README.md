@@ -63,6 +63,8 @@ cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-The GitHub Actions workflow runs those same checks on pushes and pull requests
-touching this package or its workflow. See `TEST_REPORT.md` for the recorded
-environment, result counts, and CI run.
+The included `.github/workflows/ci.yml` runs those same checks on pushes and
+pull requests touching this package. The repository also runs the checks from
+its root workflow. See `TEST_REPORT.md` for the recorded environment, result
+counts, and CI run. The downloadable archive has an adjacent `.sha256` sidecar;
+verify it with `sha256sum -c <archive>.sha256`.
