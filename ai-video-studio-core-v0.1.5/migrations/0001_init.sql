@@ -6,7 +6,12 @@ BEGIN IMMEDIATE;
 CREATE TABLE project (
     singleton_id       INTEGER PRIMARY KEY CHECK (singleton_id = 1),
     project_id         TEXT    NOT NULL CHECK (length(project_id) = 32 AND length(CAST(project_id AS BLOB)) = 32 AND project_id NOT GLOB '*[^0-9a-f]*' AND instr(project_id, char(0)) = 0),
-    name               TEXT    NOT NULL CHECK (length(name) BETWEEN 1 AND 200 AND length(CAST(name AS BLOB)) <= 800 AND instr(name, char(0)) = 0),
+    name               TEXT    NOT NULL CHECK (
+                                    length(name) BETWEEN 1 AND 200
+                                    AND length(CAST(name AS BLOB)) <= 800
+                                    AND instr(name, char(0)) = 0
+                                    AND name NOT GLOB '*' || '[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || ']' || '*'
+                                ),
     ticks_per_second   INTEGER NOT NULL CHECK (ticks_per_second = 141120000),
     max_duration_ticks INTEGER NOT NULL CHECK (max_duration_ticks = 50803200000000),
     fps_num            INTEGER NOT NULL,
@@ -107,7 +112,12 @@ CREATE TABLE journal (
                     ),
     origin          TEXT NOT NULL CHECK (origin IN ('ui', 'ai', 'system')),
     kind            TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'redo')),
-    label           TEXT NOT NULL CHECK (length(label) <= 200 AND length(CAST(label AS BLOB)) <= 800 AND instr(label, char(0)) = 0),
+    label           TEXT NOT NULL CHECK (
+                        length(label) BETWEEN 1 AND 200
+                        AND length(CAST(label AS BLOB)) <= 800
+                        AND instr(label, char(0)) = 0
+                        AND label NOT GLOB '*' || '[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || ']' || '*'
+                    ),
     commands_json   TEXT NOT NULL CHECK (
                         length(CAST(commands_json AS BLOB)) <= 1048576
                         AND json_valid(commands_json) AND json_type(commands_json) = 'array'

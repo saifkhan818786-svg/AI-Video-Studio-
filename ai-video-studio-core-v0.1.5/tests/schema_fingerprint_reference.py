@@ -49,7 +49,7 @@ def expect_rejected(label, mutate):
 
 
 # Filled from the unmodified v0.1.4 migration on the pinned test SQLite build.
-EXPECTED = "af2cad7768c6249d88ef478207f82c5321f6b80092dc6efd867b5cb6e085d31f"
+EXPECTED = "b9e451043fa0ce4c724c2972d2f987ce14794bf48ff26be04360c3d76eb4c9f2"
 
 base = open_migrated()
 actual = fingerprint(base)
