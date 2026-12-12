@@ -1,0 +1,121 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EntityId(pub String);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntityKind {
+    Asset,
+    Track,
+    Clip,
+}
+
+impl EntityKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Asset => "asset",
+            Self::Track => "track",
+            Self::Clip => "clip",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandOrigin {
+    Ui,
+    Ai,
+    System,
+}
+
+impl CommandOrigin {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Ui => "ui",
+            Self::Ai => "ai",
+            Self::System => "system",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntityDraft {
+    pub id: EntityId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Command {
+    CreateTrack {
+        track: EntityDraft,
+    },
+    RenameTrack {
+        track_id: EntityId,
+        name: String,
+    },
+    CreateAsset {
+        asset: EntityDraft,
+    },
+    CreateClip {
+        id: EntityId,
+        track_id: EntityId,
+        start_ticks: i64,
+        source_in_ticks: i64,
+        source_out_ticks: i64,
+    },
+    MoveClip {
+        clip_id: EntityId,
+        track_id: EntityId,
+        start_ticks: i64,
+    },
+    TrimClip {
+        clip_id: EntityId,
+        source_in_ticks: i64,
+        source_out_ticks: i64,
+    },
+    DeleteEntity {
+        entity_id: EntityId,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CommandBatch {
+    pub transaction_id: String,
+    pub expected_revision: i64,
+    pub origin: CommandOrigin,
+    pub label: String,
+    pub commands: Vec<Command>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProjectConfig {
+    pub fps_num: u32,
+    pub fps_den: u32,
+    pub sample_rate: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectInfo {
+    pub project_id: String,
+    pub name: String,
+    pub revision: i64,
+    pub next_id: i64,
+    pub clean_shutdown: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandReceipt {
+    pub transaction_id: String,
+    pub revision: i64,
+    pub affected_entities: Vec<EntityId>,
+    pub replayed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub affected_entities: Vec<EntityId>,
+    pub expected_revision: i64,
+}

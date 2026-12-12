@@ -1,0 +1,6 @@
+/target/
+__pycache__/
+*.py[cod]
+*.avs
+*.avs-shm
+*.avs-wal

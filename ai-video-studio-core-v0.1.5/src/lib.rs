@@ -1,0 +1,15 @@
+//! SQLite-authoritative project storage and command execution for AI Video Studio.
+
+mod error;
+mod json;
+mod model;
+mod store;
+pub mod time;
+
+pub use error::{CoreError, Result};
+pub use json::{canonical_json, parse_strict_json};
+pub use model::{
+    Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
+    Preview, ProjectConfig, ProjectInfo,
+};
+pub use store::Store;
