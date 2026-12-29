@@ -27,11 +27,13 @@ on:
       - ".github/workflows/ai-video-studio-core-v015.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   refresh-lockfile:
     name: Refresh Cargo.lock when dependencies change
+    permissions:
+      contents: write
     if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     defaults:
