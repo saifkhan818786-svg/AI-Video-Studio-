@@ -40,7 +40,10 @@ pub fn normalize_project_relative(value: &str) -> crate::Result<String> {
             "" | "." => continue,
             ".." => return Err(invalid_path()),
             segment => {
-                if segment.ends_with('.') || segment.ends_with(' ') || is_windows_device_name(segment) {
+                if segment.ends_with('.')
+                    || segment.ends_with(' ')
+                    || is_windows_device_name(segment)
+                {
                     return Err(invalid_path());
                 }
                 parts.push(segment);
@@ -54,7 +57,11 @@ pub fn normalize_project_relative(value: &str) -> crate::Result<String> {
 }
 
 fn is_windows_device_name(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or(segment).to_ascii_uppercase();
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or(segment)
+        .to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
@@ -111,15 +118,36 @@ mod tests {
 
     #[test]
     fn portable_project_paths_normalize_both_separator_styles() {
-        assert_eq!(normalize_project_relative("Media\\\\Camera\\clip.mov").unwrap(), "Media/Camera/clip.mov");
-        assert_eq!(normalize_project_relative("./Media//clip.mov").unwrap(), "Media/clip.mov");
-        assert_eq!(normalize_project_relative("素材/clip.mov").unwrap(), "素材/clip.mov");
+        assert_eq!(
+            normalize_project_relative("Media\\\\Camera\\clip.mov").unwrap(),
+            "Media/Camera/clip.mov"
+        );
+        assert_eq!(
+            normalize_project_relative("./Media//clip.mov").unwrap(),
+            "Media/clip.mov"
+        );
+        assert_eq!(
+            normalize_project_relative("素材/clip.mov").unwrap(),
+            "素材/clip.mov"
+        );
     }
 
     #[test]
     fn portable_project_paths_reject_escape_and_windows_special_names() {
-        for path in ["../clip.mov", "Media/../../clip.mov", "/root/clip.mov", "\\\\server\\share\\clip.mov", "C:\\clip.mov", "Media/NUL.txt", "Media/name. ", "Media/file:stream"] {
-            assert!(normalize_project_relative(path).is_err(), "accepted {path:?}");
+        for path in [
+            "../clip.mov",
+            "Media/../../clip.mov",
+            "/root/clip.mov",
+            "\\\\server\\share\\clip.mov",
+            "C:\\clip.mov",
+            "Media/NUL.txt",
+            "Media/name. ",
+            "Media/file:stream",
+        ] {
+            assert!(
+                normalize_project_relative(path).is_err(),
+                "accepted {path:?}"
+            );
         }
     }
 
