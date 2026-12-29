@@ -920,9 +920,9 @@ fn remember_before(
     before: &mut BTreeMap<String, Option<EntityRecord>>,
     id: &EntityId,
 ) -> Result<()> {
-    if !before.contains_key(&id.0) {
-        before.insert(id.0.clone(), load_entity(connection, &id.0)?);
-    }
+    before
+        .entry(id.0.clone())
+        .or_insert(load_entity(connection, &id.0)?);
     Ok(())
 }
 
