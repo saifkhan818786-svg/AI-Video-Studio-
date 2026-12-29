@@ -1405,6 +1405,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn media_locator_validation_uses_portable_path_rules() {
+        let relative = MediaLocation {
+            kind: MediaLocationKind::ProjectRelative,
+            path: "Media\\Camera\\clip.mov".into(),
+        };
+        assert!(validate_media_location_syntax(&relative).is_ok());
+
+        for invalid in ["../clip.mov", "Media/../../clip.mov", "Media/NUL.txt", "Media/file:stream"] {
+            let location = MediaLocation {
+                kind: MediaLocationKind::ProjectRelative,
+                path: invalid.into(),
+            };
+            assert!(
+                validate_media_location_syntax(&location).is_err(),
+                "accepted unsafe project-relative path {invalid:?}"
+            );
+        }
+
+        let windows_absolute = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: "C:\\Media\\clip.mov".into(),
+        };
+        let posix_absolute = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: "/mnt/media/clip.mov".into(),
+        };
+        if cfg!(windows) {
+            assert!(validate_media_location_syntax(&windows_absolute).is_ok());
+            assert!(validate_media_location_syntax(&posix_absolute).is_err());
+        } else {
+            assert!(validate_media_location_syntax(&posix_absolute).is_ok());
+            assert!(validate_media_location_syntax(&windows_absolute).is_err());
+        }
+    }
+
+    #[test]
     fn sqlite_autocommit_state_identifies_ambiguous_commit_outcomes() {
         let connection = Connection::open_in_memory().unwrap();
         configure_connection(&connection).unwrap();
