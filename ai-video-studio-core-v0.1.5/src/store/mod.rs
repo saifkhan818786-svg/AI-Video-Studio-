@@ -1013,17 +1013,18 @@ fn apply_commands(
                 let mut entity = require_entity(connection, asset_id, "asset")?;
                 validate_media_location_file(project_path, location)?;
                 let mut data = parse_strict_json(&entity.data_json)?;
-                data.as_object_mut().ok_or(CoreError::CorruptProject)?.insert(
-                    "media_location".into(),
-                    serde_json::to_value(location)?,
-                );
+                data.as_object_mut()
+                    .ok_or(CoreError::CorruptProject)?
+                    .insert("media_location".into(), serde_json::to_value(location)?);
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
             Command::ClearAssetLocation { asset_id } => {
                 let mut entity = require_entity(connection, asset_id, "asset")?;
                 let mut data = parse_strict_json(&entity.data_json)?;
-                data.as_object_mut().ok_or(CoreError::CorruptProject)?.remove("media_location");
+                data.as_object_mut()
+                    .ok_or(CoreError::CorruptProject)?
+                    .remove("media_location");
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
