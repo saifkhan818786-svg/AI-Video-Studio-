@@ -23,7 +23,6 @@ fn batch(tx: &str, expected_revision: i64, commands: Vec<Command>) -> CommandBat
     }
 }
 
-
 #[test]
 fn asset_media_location_is_relinkable_undoable_and_reports_missing_files() {
     let temp = tempdir().unwrap();
