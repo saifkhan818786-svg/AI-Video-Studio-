@@ -104,7 +104,7 @@ control_payload = json.dumps({"id": control_id, "kind": "asset"})
 check("entity IDs reject prohibited control characters", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?, 'asset',NULL,NULL,?)", (control_id, control_payload))))
 check("re-typing a track that has clips rejected", rejected(lambda: c.execute("UPDATE entities SET kind='asset' WHERE entity_id='track_1'")))
 check("deleting a track that still has clips rejected", rejected(lambda: c.execute("DELETE FROM entities WHERE entity_id='track_1'")))
-c.execute("BEGIN IMMEDIATE"); c.execute("DELETE FROM entities WHERE entity_id='clip_1'"); c.execute("DELETE FROM entities WHERE entity_id='track_1'"); c.execute("COMMIT")
+c.execute("BEGIN IMMEDIATE"); c.execute("DELETE FROM entities WHERE entity_id='clip_1'"); c.execute("DELETE FROM entities WHERE entity_id='clip_linked'"); c.execute("DELETE FROM entities WHERE entity_id='track_1'"); c.execute("COMMIT")
 check("deleting clip and track together in one transaction works", c.execute("SELECT COUNT(*) FROM entities WHERE entity_id IN ('clip_1','track_1')").fetchone()[0] == 0)
 
 c = fresh()
