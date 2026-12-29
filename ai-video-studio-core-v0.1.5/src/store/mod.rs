@@ -609,8 +609,8 @@ fn finish_transaction<T>(
         Err(error) => {
             if connection.execute_batch("ROLLBACK").is_err() {
                 return Err(CoreError::TransactionOutcomeUnknown(
-                        transaction_id.to_owned(),
-                    ));
+                    transaction_id.to_owned(),
+                ));
             }
             Err(error)
         }
