@@ -3,8 +3,8 @@
 mod error;
 mod json;
 pub mod media_path;
-pub mod safe_fs;
 mod model;
+pub mod safe_fs;
 mod store;
 pub mod time;
 
