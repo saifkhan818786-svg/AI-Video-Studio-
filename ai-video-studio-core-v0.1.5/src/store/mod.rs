@@ -595,8 +595,8 @@ fn finish_transaction<T>(
                 // cannot prove whether the write committed or was rolled back.
                 if commit_error_requires_reconciliation(connection) {
                     return Err(CoreError::TransactionOutcomeUnknown(
-                        transaction_id.to_owned(),
-                    ));
+                    transaction_id.to_owned(),
+                ));
                 }
                 if connection.execute_batch("ROLLBACK").is_err() {
                     return Err(CoreError::TransactionOutcomeUnknown(
