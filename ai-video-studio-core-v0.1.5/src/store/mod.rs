@@ -1011,6 +1011,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sqlite_autocommit_state_identifies_ambiguous_commit_outcomes() {
+        let connection = Connection::open_in_memory().unwrap();
+        configure_connection(&connection).unwrap();
+        assert!(commit_error_requires_reconciliation(&connection));
+        connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(!commit_error_requires_reconciliation(&connection));
+        connection.execute_batch("ROLLBACK").unwrap();
+
+        let error = CoreError::TransactionOutcomeUnknown("txn-reconcile-1".into());
+        assert!(error.to_string().contains("txn-reconcile-1"));
+        assert!(error.to_string().contains("retry the identical request"));
+    }
+
+    #[test]
     fn every_configured_connection_enables_required_pragmas_and_replace_guards() {
         let connection = Connection::open_in_memory().unwrap();
         configure_connection(&connection).unwrap();
