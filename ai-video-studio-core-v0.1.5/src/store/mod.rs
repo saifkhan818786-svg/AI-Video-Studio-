@@ -669,11 +669,26 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
             }
             Command::CreateClipAuto {
                 track_id,
+                asset_id,
                 start_ticks,
                 source_in_ticks,
                 source_out_ticks,
             } => {
                 validate_entity_id(track_id)?;
+                validate_entity_id(asset_id)?;
+                validate_clip_times(*start_ticks, *source_in_ticks, *source_out_ticks)?;
+            }
+            Command::CreateClipFromAsset {
+                id,
+                track_id,
+                asset_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => {
+                validate_entity_id(id)?;
+                validate_entity_id(track_id)?;
+                validate_entity_id(asset_id)?;
                 validate_clip_times(*start_ticks, *source_in_ticks, *source_out_ticks)?;
             }
             Command::CreateTrack { track } | Command::CreateAsset { asset: track } => {
@@ -826,6 +841,7 @@ fn apply_commands(
             }
             Command::CreateClipAuto {
                 track_id,
+                asset_id,
                 start_ticks,
                 source_in_ticks,
                 source_out_ticks,
@@ -836,11 +852,28 @@ fn apply_commands(
                     connection,
                     &id,
                     track_id,
+                    Some(asset_id),
                     *start_ticks,
                     *source_in_ticks,
                     *source_out_ticks,
                 )?;
             }
+            Command::CreateClipFromAsset {
+                id,
+                track_id,
+                asset_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => insert_clip(
+                connection,
+                id,
+                track_id,
+                Some(asset_id),
+                *start_ticks,
+                *source_in_ticks,
+                *source_out_ticks,
+            )?,
             Command::CreateTrack { track } => {
                 insert_named_entity(connection, track, EntityKind::Track)?
             }
@@ -866,6 +899,7 @@ fn apply_commands(
                 connection,
                 id,
                 track_id,
+                None,
                 *start_ticks,
                 *source_in_ticks,
                 *source_out_ticks,
@@ -971,12 +1005,16 @@ fn insert_clip(
     connection: &Connection,
     id: &EntityId,
     track_id: &EntityId,
+    asset_id: Option<&EntityId>,
     start_ticks: i64,
     source_in_ticks: i64,
     source_out_ticks: i64,
 ) -> Result<()> {
     require_entity(connection, track_id, "track")?;
-    let data = serde_json::json!({
+    if let Some(asset_id) = asset_id {
+        require_entity(connection, asset_id, "asset")?;
+    }
+    let mut data = serde_json::json!({
         "id": id.0,
         "kind": "clip",
         "track_id": track_id.0,
@@ -984,6 +1022,14 @@ fn insert_clip(
         "source_in_ticks": source_in_ticks,
         "source_out_ticks": source_out_ticks
     });
+    if let Some(asset_id) = asset_id {
+        data.as_object_mut()
+            .ok_or(CoreError::CorruptProject)?
+            .insert(
+                "source_asset_id".into(),
+                serde_json::Value::String(asset_id.0.clone()),
+            );
+    }
     insert_record(
         connection,
         &EntityRecord {
@@ -991,6 +1037,7 @@ fn insert_clip(
             kind: "clip".into(),
             parent_id: Some(track_id.0.clone()),
             parent_kind: Some("track".into()),
+            source_asset_id: asset_id.map(|asset| asset.0.clone()),
             data_json: canonical_json(&data)?,
         },
     )
@@ -1004,7 +1051,7 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::CreateTrack { track } => Some(&track.id),
         Command::RenameTrack { track_id, .. } => Some(track_id),
         Command::CreateAsset { asset } => Some(&asset.id),
-        Command::CreateClip { id, .. } => Some(id),
+        Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
         Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
         Command::DeleteEntity { entity_id } => Some(entity_id),
     }
