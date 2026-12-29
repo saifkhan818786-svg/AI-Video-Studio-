@@ -32,7 +32,7 @@ permissions:
 jobs:
   refresh-lockfile:
     name: Refresh Cargo.lock when dependencies change
-    if: github.event_name == 'push' && github.actor != 'github-actions[bot]' && contains(github.event.head_commit.modified, 'ai-video-studio-core-v0.1.5/Cargo.toml')
+    if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -44,7 +44,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.89.0
       - name: Regenerate and commit the dependency lockfile
         run: |
-          cargo generate-lockfile
+          cargo metadata --format-version 1 > /dev/null
           if ! git diff --quiet -- Cargo.lock; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
