@@ -30,7 +30,9 @@ impl SafeProjectMediaRoot {
     /// traversal from escaping the opened project directory.
     pub fn open_read(&self, project_relative_path: &str) -> io::Result<File> {
         let normalized = crate::media_path::normalize_project_relative(project_relative_path)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid project media path"))?;
+            .map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidInput, "invalid project media path")
+            })?;
         let file = self.directory.open(normalized)?;
         if !file.metadata()?.is_file() {
             return Err(io::Error::new(
