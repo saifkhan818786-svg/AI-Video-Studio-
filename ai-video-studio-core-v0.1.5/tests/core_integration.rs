@@ -241,8 +241,12 @@ fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("legacy-v1.avs");
     let connection = Connection::open(&path).unwrap();
-    configure_connection(&connection).unwrap();
-    connection.execute_batch(MIGRATION).unwrap();
+    connection
+        .execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF;")
+        .unwrap();
+    connection
+        .execute_batch(include_str!("../migrations/0001_init.sql"))
+        .unwrap();
     connection
         .execute(
             "INSERT INTO project (singleton_id, project_id, name, ticks_per_second, max_duration_ticks, fps_num, fps_den, sample_rate, revision, next_id, created_unix_ms, clean_shutdown) VALUES (1, ?1, 'Legacy V1', 141120000, 50803200000000, 30000, 1001, 48000, 0, 1, 0, 1)",
@@ -252,13 +256,12 @@ fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
     connection.close().unwrap();
 
     let store = Store::open(&path).unwrap();
-    let version: i64 = store
-        .connection
+    let upgraded = Connection::open(&path).unwrap();
+    let version: i64 = upgraded
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(version, 2);
-    let has_source_asset: i64 = store
-        .connection
+    let has_source_asset: i64 = upgraded
         .query_row(
             "SELECT count(*) FROM pragma_table_info('entities') WHERE name='source_asset_id'",
             [],
