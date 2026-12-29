@@ -105,4 +105,35 @@ mod tests {
         file.read_to_end(&mut contents).unwrap();
         assert_eq!(contents, b"inside");
     }
+    #[cfg(windows)]
+    #[test]
+    fn rejects_windows_directory_symlink_escape_outside_project_root() {
+        use std::os::windows::fs::symlink_dir;
+
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.mov"), b"outside").unwrap();
+        symlink_dir(outside.path(), project.path().join("escape")).unwrap();
+
+        let root = SafeProjectMediaRoot::open(project.path()).unwrap();
+        assert!(root.open_read("escape/secret.mov").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn permits_windows_directory_symlink_that_resolves_inside_project_root() {
+        use std::os::windows::fs::symlink_dir;
+
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir(project.path().join("Media")).unwrap();
+        std::fs::write(project.path().join("Media/clip.mov"), b"inside").unwrap();
+        symlink_dir("Media", project.path().join("MediaAlias")).unwrap();
+
+        let root = SafeProjectMediaRoot::open(project.path()).unwrap();
+        let mut file = root.open_read("MediaAlias/clip.mov").unwrap();
+        let mut contents = Vec::new();
+        file.read_to_end(&mut contents).unwrap();
+        assert_eq!(contents, b"inside");
+    }
+
 }
