@@ -281,7 +281,7 @@ impl Store {
         begin_immediate(&self.connection)?;
         let outcome = (|| {
             check_revision(&self.connection, batch.expected_revision)?;
-            let before = apply_commands(&self.connection, &batch.commands)?;
+            let before = apply_commands(&self.connection, &self.path, &batch.commands)?;
             let changes = fold_changes(&self.connection, before)?;
             if changes.is_empty() {
                 return Err(CoreError::NothingChanged);
@@ -1006,6 +1006,24 @@ fn apply_commands(
                     "source_out_ticks".into(),
                     serde_json::Value::from(*source_out_ticks),
                 );
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+            }
+            Command::SetAssetLocation { asset_id, location } => {
+                let mut entity = require_entity(connection, asset_id, "asset")?;
+                validate_media_location_file(project_path, location)?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                data.as_object_mut().ok_or(CoreError::CorruptProject)?.insert(
+                    "media_location".into(),
+                    serde_json::to_value(location)?,
+                );
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+            }
+            Command::ClearAssetLocation { asset_id } => {
+                let mut entity = require_entity(connection, asset_id, "asset")?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                data.as_object_mut().ok_or(CoreError::CorruptProject)?.remove("media_location");
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
