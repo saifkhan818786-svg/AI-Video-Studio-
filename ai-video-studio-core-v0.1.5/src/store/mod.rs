@@ -1367,11 +1367,8 @@ fn validate_media_location_file(project_path: &Path, location: &MediaLocation) -
 }
 
 fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> MediaAvailability {
-    if let Err(error) = validate_media_location_syntax(location) {
-        return match error {
-            CoreError::InvalidCommand(_) => MediaAvailability::Inaccessible,
-            _ => MediaAvailability::Inaccessible,
-        };
+    if validate_media_location_syntax(location).is_err() {
+        return MediaAvailability::Inaccessible;
     }
     match resolve_media_location(project_path, location) {
         Ok(_) => MediaAvailability::Online,
