@@ -57,6 +57,29 @@ check("user_version", c.execute("PRAGMA user_version").fetchone()[0] == 2)
 check("foreign_keys must be set per connection (fresh connection reads 0)",
       sqlite3.connect(":memory:").execute("PRAGMA foreign_keys").fetchone()[0] == 0)
 ent(c, "track_1", "track"); ent(c, "asset_1", "asset"); ent(c, "clip_1", "clip", "track_1")
+linked_payload = json.dumps({"id": "clip_linked", "kind": "clip", "track_id": "track_1", "source_asset_id": "asset_1"})
+c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_linked", "clip", "track_1", "track", linked_payload, "asset_1"),
+)
+check("clip source_asset_id references an existing asset", c.execute(
+    "SELECT source_asset_id FROM entities WHERE entity_id='clip_linked'"
+).fetchone()[0] == "asset_1")
+check("clip source_asset_id rejects a non-asset entity", rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_bad_asset", "clip", "track_1", "track",
+     json.dumps({"id": "clip_bad_asset", "kind": "clip", "track_id": "track_1", "source_asset_id": "track_1"}),
+     "track_1"),
+)))
+check("clip source_asset_id JSON and relational values must match", rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_mismatch", "clip", "track_1", "track",
+     json.dumps({"id": "clip_mismatch", "kind": "clip", "track_id": "track_1", "source_asset_id": "asset_1"}),
+     "missing_asset"),
+)))
+check("asset deletion is blocked while a clip references it", rejected(lambda: c.execute(
+    "DELETE FROM entities WHERE entity_id='asset_1'"
+)))
 check("clip with an ASSET parent rejected (immediately, autocommit)", rejected(lambda: ent(c, "clip_bad", "clip", "asset_1")))
 check("invalid JSON rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('bj','asset',NULL,NULL,'{')")))
 check("STRICT rejects text in integer column", rejected(lambda: c.execute("UPDATE project SET next_id='x'")))
