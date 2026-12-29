@@ -634,4 +634,3 @@ fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
     assert_eq!(store.info().unwrap().revision, revision_before_reads);
     store.close().unwrap();
 }
-
