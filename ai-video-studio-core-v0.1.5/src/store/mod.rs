@@ -1316,9 +1316,7 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
         }
         MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
     };
-    let canonical = fs::canonicalize(&candidate).map_err(|error| {
-        CoreError::InvalidCommand(format!("media file cannot be resolved: {error}"))
-    })?;
+    let canonical = fs::canonicalize(&candidate)?;
     if location.kind == MediaLocationKind::ProjectRelative {
         let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
         if !canonical.starts_with(root) {
@@ -1345,13 +1343,6 @@ fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> Medi
     }
     match resolve_media_location(project_path, location) {
         Ok(_) => MediaAvailability::Online,
-        Err(CoreError::InvalidCommand(message)) if message.contains("cannot be resolved") => {
-            if message.contains("No such file") || message.contains("not found") {
-                MediaAvailability::Missing
-            } else {
-                MediaAvailability::Inaccessible
-            }
-        }
         Err(CoreError::Io(error)) if error.kind() == ErrorKind::NotFound => MediaAvailability::Missing,
         Err(_) => MediaAvailability::Inaccessible,
     }
