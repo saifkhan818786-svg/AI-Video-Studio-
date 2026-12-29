@@ -3,6 +3,7 @@
 mod error;
 mod json;
 pub mod media_path;
+pub mod safe_fs;
 mod model;
 mod store;
 pub mod time;
@@ -14,4 +15,5 @@ pub use model::{
     EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig,
     ProjectInfo,
 };
+pub use safe_fs::SafeProjectMediaRoot;
 pub use store::Store;
