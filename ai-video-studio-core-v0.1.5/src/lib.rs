@@ -3,6 +3,7 @@
 mod error;
 mod json;
 mod model;
+pub mod media_path;
 mod store;
 pub mod time;
 
