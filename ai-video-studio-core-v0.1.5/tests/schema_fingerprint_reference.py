@@ -9,7 +9,8 @@ import hashlib
 import json
 import sqlite3
 
-MIGRATION = (Path(__file__).resolve().parents[1] / "migrations" / "0001_init.sql").read_text()
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+MIGRATION = (MIGRATIONS / "0001_init.sql").read_text() + "\\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
 
 
 def open_migrated():
@@ -49,7 +50,7 @@ def expect_rejected(label, mutate):
 
 
 # Filled from the unmodified v0.1.4 migration on the pinned test SQLite build.
-EXPECTED = "b9e451043fa0ce4c724c2972d2f987ce14794bf48ff26be04360c3d76eb4c9f2"
+EXPECTED = "PENDING_SCHEMA_V2_FINGERPRINT"
 
 base = open_migrated()
 actual = fingerprint(base)
