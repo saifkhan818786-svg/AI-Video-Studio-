@@ -1070,6 +1070,7 @@ fn insert_named_entity(
             kind: kind.as_str().into(),
             parent_id: None,
             parent_kind: None,
+            source_asset_id: None,
             data_json: canonical_json(&data)?,
         },
     )
@@ -1080,8 +1081,8 @@ fn insert_record(connection: &Connection, entity: &EntityRecord) -> Result<()> {
         return Err(CoreError::LimitExceeded);
     }
     connection.execute(
-        "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json],
+        "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json, entity.source_asset_id],
     )?;
     Ok(())
 }
@@ -1091,8 +1092,8 @@ fn update_entity(connection: &Connection, entity: &EntityRecord) -> Result<()> {
         return Err(CoreError::LimitExceeded);
     }
     connection.execute(
-        "UPDATE entities SET kind=?2, parent_id=?3, parent_kind=?4, data_json=?5 WHERE entity_id=?1",
-        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json],
+        "UPDATE entities SET kind=?2, parent_id=?3, parent_kind=?4, data_json=?5, source_asset_id=?6 WHERE entity_id=?1",
+        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json, entity.source_asset_id],
     )?;
     Ok(())
 }
@@ -1100,7 +1101,7 @@ fn update_entity(connection: &Connection, entity: &EntityRecord) -> Result<()> {
 fn load_entity(connection: &Connection, id: &str) -> Result<Option<EntityRecord>> {
     Ok(connection
         .query_row(
-            "SELECT entity_id, kind, parent_id, parent_kind, data_json FROM entities WHERE entity_id=?1",
+            "SELECT entity_id, kind, parent_id, parent_kind, data_json, source_asset_id FROM entities WHERE entity_id=?1",
             [id],
             |row| {
                 Ok(EntityRecord {
@@ -1109,6 +1110,7 @@ fn load_entity(connection: &Connection, id: &str) -> Result<Option<EntityRecord>
                     parent_id: row.get(2)?,
                     parent_kind: row.get(3)?,
                     data_json: row.get(4)?,
+                    source_asset_id: row.get(5)?,
                 })
             },
         )
