@@ -7,7 +7,6 @@
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, File};
 use std::io;
-use std::path::Path;
 
 /// Read-only capability for media stored beneath one project directory.
 ///
@@ -68,11 +67,11 @@ mod tests {
         let root = SafeProjectMediaRoot::open(temp.path()).unwrap();
 
         assert_eq!(
-            root.open_read("../outside.mov").unwrap_err().kind(),
+            root.open_read("../outside.mov").err().unwrap().kind(),
             io::ErrorKind::InvalidInput
         );
         assert_eq!(
-            root.open_read("Media").unwrap_err().kind(),
+            root.open_read("Media").err().unwrap().kind(),
             io::ErrorKind::InvalidInput
         );
     }
