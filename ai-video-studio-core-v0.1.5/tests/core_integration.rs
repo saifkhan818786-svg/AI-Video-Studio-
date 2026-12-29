@@ -233,6 +233,60 @@ fn clip_source_asset_link_survives_history_and_blocks_orphaned_media() {
         )
         .unwrap();
     assert_eq!(restored_source.as_deref(), Some("e2"));
+
+    let move_clip = batch(
+        "source-asset-move",
+        3,
+        vec![Command::MoveClip {
+            clip_id: EntityId("e3".into()),
+            track_id: EntityId("e1".into()),
+            start_ticks: 141_120_000,
+        }],
+    );
+    store.execute(&move_clip).unwrap();
+    let trim_clip = batch(
+        "source-asset-trim",
+        4,
+        vec![Command::TrimClip {
+            clip_id: EntityId("e3".into()),
+            source_in_ticks: 10,
+            source_out_ticks: 70_560_000,
+        }],
+    );
+    store.execute(&trim_clip).unwrap();
+
+    let moved_and_trimmed_source: Option<String> = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT source_asset_id FROM entities WHERE entity_id='e3'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(moved_and_trimmed_source.as_deref(), Some("e2"));
+
+    let explicit = batch(
+        "source-asset-explicit-clip",
+        5,
+        vec![Command::CreateClipFromAsset {
+            id: EntityId("clip-explicit".into()),
+            track_id: EntityId("e1".into()),
+            asset_id: EntityId("e2".into()),
+            start_ticks: 0,
+            source_in_ticks: 0,
+            source_out_ticks: 141_120_000,
+        }],
+    );
+    store.execute(&explicit).unwrap();
+    let explicit_source: Option<String> = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT source_asset_id FROM entities WHERE entity_id='clip-explicit'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(explicit_source.as_deref(), Some("e2"));
     store.close().unwrap();
 }
 
