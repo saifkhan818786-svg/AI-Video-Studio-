@@ -2,7 +2,7 @@ use crate::error::{CoreError, Result};
 use crate::json::{canonical_json, parse_strict_json};
 use crate::model::{
     Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
-    EntitySnapshot, Preview, ProjectConfig, ProjectInfo,
+    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig, ProjectInfo,
 };
 use crate::time::{FrameRate, Ticks, MAX_TICKS};
 use fs2::FileExt;
@@ -208,6 +208,18 @@ impl Store {
             snapshots.push(entity_snapshot(record?)?);
         }
         Ok(snapshots)
+    }
+
+    /// Inspect an asset's current locator without changing project state.
+    pub fn media_availability(&self, asset_id: &EntityId) -> Result<MediaAvailability> {
+        validate_entity_id(asset_id)?;
+        let entity = require_entity(&self.connection, asset_id, "asset")?;
+        let data = parse_strict_json(&entity.data_json)?;
+        let Some(value) = data.get("media_location") else {
+            return Ok(MediaAvailability::Unresolved);
+        };
+        let location: MediaLocation = serde_json::from_value(value.clone())?;
+        Ok(inspect_media_location(&self.path, &location))
     }
 
     pub fn execute(&mut self, batch: &CommandBatch) -> Result<CommandReceipt> {
@@ -766,6 +778,11 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
                     return Err(CoreError::InvalidTime);
                 }
             }
+            Command::SetAssetLocation { asset_id, location } => {
+                validate_entity_id(asset_id)?;
+                validate_media_location_syntax(location)?;
+            }
+            Command::ClearAssetLocation { asset_id } => validate_entity_id(asset_id)?,
             Command::DeleteEntity { entity_id } => validate_entity_id(entity_id)?,
         }
     }
@@ -1088,6 +1105,8 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::CreateAsset { asset } => Some(&asset.id),
         Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
         Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
+        Command::SetAssetLocation { asset_id, .. }
+        | Command::ClearAssetLocation { asset_id } => Some(asset_id),
         Command::DeleteEntity { entity_id } => Some(entity_id),
     }
 }
