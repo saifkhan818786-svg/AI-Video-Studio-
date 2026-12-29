@@ -571,6 +571,10 @@ fn acquire_project_lock(project_path: &Path) -> Result<File> {
     match lock_file.try_lock_exclusive() {
         Ok(()) => Ok(lock_file),
         Err(error) if error.kind() == ErrorKind::WouldBlock => Err(CoreError::ProjectInUse),
+        // Windows reports a conflicting LockFileEx range as ERROR_LOCK_VIOLATION (33),
+        // rather than mapping it to std::io::ErrorKind::WouldBlock.
+        #[cfg(windows)]
+        Err(error) if error.raw_os_error() == Some(33) => Err(CoreError::ProjectInUse),
         Err(error) => Err(CoreError::Io(error)),
     }
 }
