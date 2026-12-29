@@ -43,9 +43,14 @@ was not implemented or tested.
 - Portable lexical media-path parsing: both slash styles are normalized for
   project-relative paths; traversal, Windows device names, ADS syntax, and
   unsupported path forms are rejected on every host.
-- Project-relative locator validation currently canonicalizes and checks the
-  resolved path remains under the project folder. This is a best-effort check,
-  not race-resistant handle-based filesystem access.
+- Initial capability-based SafeFs slice: `SafeProjectMediaRoot` opens the trusted
+  project directory once and exposes read-only, handle-relative opens for
+  project-managed media. The pinned `cap-std` 3.4.6 implementation rejects
+  traversal and symlink escapes during resolution; tests cover in-root reads,
+  traversal, directories, and Unix symlink escapes.
+- The existing locator validation path still uses canonicalize-then-check for
+  availability/relink validation. It has not yet been migrated to SafeFs, and
+  external-absolute media paths do not yet have a capability-scoped opener.
 - BEGIN IMMEDIATE transactions, pre-commit foreign_key_check, rollback on
   validation/SQL errors, and no-op batch rejection without a revision change.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
@@ -58,14 +63,18 @@ was not implemented or tested.
 ## Known gaps (not represented as complete)
 
 The Rust core is still a storage/command foundation, not a usable video editor.
-It has no race-resistant SafeFs layer or handle-based media open API, media
+The SafeFs layer is only an initial read-only project-relative slice; the
+existing locator/relink validation still uses canonicalize-then-check, and
+external-absolute media access is not yet capability-scoped. It has no media
 metadata/probing, thumbnail or waveform cache, proxy generation, playback/preview,
 render/export pipeline, Tauri bindings, or React timeline/media-bin UI. The
 current path validation is not a substitute for secure filesystem operations.
 
-Further core hardening remains: backup/restore contract, project-size warning,
-randomized model-based history tests, macOS CI completion for the latest change,
-and a defined policy for non-undoable system-origin edits. WAL is not enabled.
+Further core hardening remains: migrate locator/relink validation to the SafeFs
+capability API, add safe external-absolute access and managed-media write/move
+operations, add Windows/macOS symlink and race tests, backup/restore contract,
+project-size warning, randomized model-based history tests, and a defined policy
+for non-undoable system-origin edits. WAL is not enabled.
 The .avs format and implementation remain provisional until these gaps are
 addressed.
 
