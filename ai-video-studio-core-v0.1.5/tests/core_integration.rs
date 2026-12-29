@@ -1,5 +1,6 @@
 use avs_core::{
-    Command, CommandBatch, CommandOrigin, CoreError, EntityDraft, EntityId, EntityKind, ProjectConfig, Store,
+    Command, CommandBatch, CommandOrigin, CoreError, EntityDraft, EntityId, EntityKind,
+    ProjectConfig, Store,
 };
 use rusqlite::Connection;
 use tempfile::tempdir;
@@ -611,7 +612,9 @@ fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
         vec![EntityKind::Track, EntityKind::Clip, EntityKind::Asset]
     );
     assert_eq!(
-        all.iter().map(|entity| entity.id.0.as_str()).collect::<Vec<_>>(),
+        all.iter()
+            .map(|entity| entity.id.0.as_str())
+            .collect::<Vec<_>>(),
         vec!["e1", "e3", "e2"]
     );
 
@@ -624,7 +627,10 @@ fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
     let asset = store.get_entity(&EntityId("e2".into())).unwrap().unwrap();
     assert_eq!(asset.kind, EntityKind::Asset);
     assert_eq!(asset.source_asset_id, None);
-    assert!(store.get_entity(&EntityId("missing".into())).unwrap().is_none());
+    assert!(store
+        .get_entity(&EntityId("missing".into()))
+        .unwrap()
+        .is_none());
     assert_eq!(store.info().unwrap().revision, revision_before_reads);
     store.close().unwrap();
 }
