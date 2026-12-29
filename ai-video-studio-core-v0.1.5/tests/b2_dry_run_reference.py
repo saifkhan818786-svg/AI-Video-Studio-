@@ -8,7 +8,7 @@ import json
 import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = (ROOT / "migrations" / "0001_init.sql").read_text(encoding="utf-8") + "\\n" + (ROOT / "migrations" / "0002_clip_source_asset.sql").read_text(encoding="utf-8")
+MIGRATION = (ROOT / "migrations" / "0001_init.sql").read_text(encoding="utf-8") + "\n" + (ROOT / "migrations" / "0002_clip_source_asset.sql").read_text(encoding="utf-8")
 PROJECT_ID = "c" * 32
 
 
