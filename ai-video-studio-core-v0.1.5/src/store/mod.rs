@@ -240,7 +240,7 @@ impl Store {
                 return Ok(receipt);
             }
             check_revision(&self.connection, batch.expected_revision)?;
-            let before = apply_commands(&self.connection, &batch.commands)?;
+            let before = apply_commands(&self.connection, &self.path, &batch.commands)?;
             let changes = fold_changes(&self.connection, before)?;
             if changes.is_empty() {
                 return Err(CoreError::NothingChanged);
@@ -859,6 +859,7 @@ fn check_revision(connection: &Connection, expected: i64) -> Result<()> {
 
 fn apply_commands(
     connection: &Connection,
+    project_path: &Path,
     commands: &[Command],
 ) -> Result<BTreeMap<String, Option<EntityRecord>>> {
     let mut before = BTreeMap::new();
@@ -1278,6 +1279,82 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
         }
     }
     Ok(())
+}
+
+
+fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
+    let path = location.path.as_str();
+    if path.is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
+        return Err(CoreError::InvalidCommand("invalid media path".into()));
+    }
+    match location.kind {
+        MediaLocationKind::ProjectRelative => {
+            let parsed = Path::new(path);
+            if parsed.is_absolute()
+                || parsed.components().any(|component| {
+                    matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+                })
+            {
+                return Err(CoreError::InvalidCommand("project-relative media path must stay inside the project folder".into()));
+            }
+        }
+        MediaLocationKind::ExternalAbsolute => {
+            if !Path::new(path).is_absolute() {
+                return Err(CoreError::InvalidCommand("external media path must be absolute on this platform".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<PathBuf> {
+    validate_media_location_syntax(location)?;
+    let candidate = match location.kind {
+        MediaLocationKind::ProjectRelative => {
+            let root = project_path.parent().unwrap_or_else(|| Path::new("."));
+            root.join(&location.path)
+        }
+        MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
+    };
+    let canonical = fs::canonicalize(&candidate).map_err(|error| {
+        CoreError::InvalidCommand(format!("media file cannot be resolved: {error}"))
+    })?;
+    if location.kind == MediaLocationKind::ProjectRelative {
+        let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
+        if !canonical.starts_with(root) {
+            return Err(CoreError::InvalidCommand("media path resolves outside the project folder".into()));
+        }
+    }
+    let metadata = fs::metadata(&canonical)?;
+    if !metadata.is_file() {
+        return Err(CoreError::InvalidCommand("media path must point to a regular file".into()));
+    }
+    Ok(canonical)
+}
+
+fn validate_media_location_file(project_path: &Path, location: &MediaLocation) -> Result<()> {
+    resolve_media_location(project_path, location).map(|_| ())
+}
+
+fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> MediaAvailability {
+    if let Err(error) = validate_media_location_syntax(location) {
+        return match error {
+            CoreError::InvalidCommand(_) => MediaAvailability::Inaccessible,
+            _ => MediaAvailability::Inaccessible,
+        };
+    }
+    match resolve_media_location(project_path, location) {
+        Ok(_) => MediaAvailability::Online,
+        Err(CoreError::InvalidCommand(message)) if message.contains("cannot be resolved") => {
+            if message.contains("No such file") || message.contains("not found") {
+                MediaAvailability::Missing
+            } else {
+                MediaAvailability::Inaccessible
+            }
+        }
+        Err(CoreError::Io(error)) if error.kind() == ErrorKind::NotFound => MediaAvailability::Missing,
+        Err(_) => MediaAvailability::Inaccessible,
+    }
 }
 
 fn now_ms() -> Result<i64> {
