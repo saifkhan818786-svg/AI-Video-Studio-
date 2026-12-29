@@ -2,7 +2,8 @@ use crate::error::{CoreError, Result};
 use crate::json::{canonical_json, parse_strict_json};
 use crate::model::{
     Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
-    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig, ProjectInfo,
+    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig,
+    ProjectInfo,
 };
 use crate::time::{FrameRate, Ticks, MAX_TICKS};
 use fs2::FileExt;
@@ -1106,8 +1107,9 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::CreateAsset { asset } => Some(&asset.id),
         Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
         Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
-        Command::SetAssetLocation { asset_id, .. }
-        | Command::ClearAssetLocation { asset_id } => Some(asset_id),
+        Command::SetAssetLocation { asset_id, .. } | Command::ClearAssetLocation { asset_id } => {
+            Some(asset_id)
+        }
         Command::DeleteEntity { entity_id } => Some(entity_id),
     }
 }
@@ -1281,7 +1283,6 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
     Ok(())
 }
 
-
 fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
     let path = location.path.as_str();
     if path.is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
@@ -1292,15 +1293,24 @@ fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
             let parsed = Path::new(path);
             if parsed.is_absolute()
                 || parsed.components().any(|component| {
-                    matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))
+                    matches!(
+                        component,
+                        std::path::Component::ParentDir
+                            | std::path::Component::RootDir
+                            | std::path::Component::Prefix(_)
+                    )
                 })
             {
-                return Err(CoreError::InvalidCommand("project-relative media path must stay inside the project folder".into()));
+                return Err(CoreError::InvalidCommand(
+                    "project-relative media path must stay inside the project folder".into(),
+                ));
             }
         }
         MediaLocationKind::ExternalAbsolute => {
             if !Path::new(path).is_absolute() {
-                return Err(CoreError::InvalidCommand("external media path must be absolute on this platform".into()));
+                return Err(CoreError::InvalidCommand(
+                    "external media path must be absolute on this platform".into(),
+                ));
             }
         }
     }
@@ -1320,12 +1330,16 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
     if location.kind == MediaLocationKind::ProjectRelative {
         let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
         if !canonical.starts_with(root) {
-            return Err(CoreError::InvalidCommand("media path resolves outside the project folder".into()));
+            return Err(CoreError::InvalidCommand(
+                "media path resolves outside the project folder".into(),
+            ));
         }
     }
     let metadata = fs::metadata(&canonical)?;
     if !metadata.is_file() {
-        return Err(CoreError::InvalidCommand("media path must point to a regular file".into()));
+        return Err(CoreError::InvalidCommand(
+            "media path must point to a regular file".into(),
+        ));
     }
     Ok(canonical)
 }
@@ -1343,7 +1357,9 @@ fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> Medi
     }
     match resolve_media_location(project_path, location) {
         Ok(_) => MediaAvailability::Online,
-        Err(CoreError::Io(error)) if error.kind() == ErrorKind::NotFound => MediaAvailability::Missing,
+        Err(CoreError::Io(error)) if error.kind() == ErrorKind::NotFound => {
+            MediaAvailability::Missing
+        }
         Err(_) => MediaAvailability::Inaccessible,
     }
 }
