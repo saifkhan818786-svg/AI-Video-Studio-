@@ -594,17 +594,23 @@ fn finish_transaction<T>(
                 // Once SQLite has left the transaction state, a COMMIT error alone
                 // cannot prove whether the write committed or was rolled back.
                 if commit_error_requires_reconciliation(connection) {
-                    return Err(CoreError::TransactionOutcomeUnknown(\n                        transaction_id.to_owned(),\n                    ));
+                    return Err(CoreError::TransactionOutcomeUnknown(
+                        transaction_id.to_owned(),
+                    ));
                 }
                 if connection.execute_batch("ROLLBACK").is_err() {
-                    return Err(CoreError::TransactionOutcomeUnknown(\n                        transaction_id.to_owned(),\n                    ));
+                    return Err(CoreError::TransactionOutcomeUnknown(
+                        transaction_id.to_owned(),
+                    ));
                 }
                 Err(CoreError::Sqlite(error))
             }
         },
         Err(error) => {
             if connection.execute_batch("ROLLBACK").is_err() {
-                return Err(CoreError::TransactionOutcomeUnknown(\n                        transaction_id.to_owned(),\n                    ));
+                return Err(CoreError::TransactionOutcomeUnknown(
+                        transaction_id.to_owned(),
+                    ));
             }
             Err(error)
         }
@@ -625,7 +631,9 @@ fn rollback_always<T>(
     match (result, rollback) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
-        (_, Err(_)) => Err(CoreError::TransactionOutcomeUnknown(\n            transaction_id.to_owned(),\n        )),
+        (_, Err(_)) => Err(CoreError::TransactionOutcomeUnknown(
+            transaction_id.to_owned(),
+        )),
     }
 }
 
