@@ -103,8 +103,20 @@ impl Store {
             verify_schema(&connection)?;
             connection.close().map_err(|(_, error)| error)?;
             fs::File::open(&temporary)?.sync_all()?;
-            fs::hard_link(&temporary, &destination)?;
-            fs::remove_file(&temporary)?;
+            // Windows does not reliably permit hard-link creation in all supported
+            // environments. Rename is atomic on the same volume and fails rather
+            // than replacing an existing destination on Windows.
+            #[cfg(windows)]
+            fs::rename(&temporary, &destination)?;
+            #[cfg(not(windows))]
+            {
+                fs::hard_link(&temporary, &destination)?;
+                fs::remove_file(&temporary)?;
+            }
+            // Opening a directory as a File is supported on Unix, but returns
+            // ACCESS_DENIED on Windows. Directory durability sync is best-effort
+            // only on platforms where std exposes it.
+            #[cfg(unix)]
             if let Ok(directory) = fs::File::open(parent) {
                 directory.sync_all()?;
             }
