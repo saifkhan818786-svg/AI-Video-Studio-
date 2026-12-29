@@ -806,7 +806,10 @@ fn apply_commands(
                 remember_before(connection, &mut before, &id)?;
                 insert_named_entity(
                     connection,
-                    &EntityDraft { id, name: name.clone() },
+                    &EntityDraft {
+                        id,
+                        name: name.clone(),
+                    },
                     EntityKind::Asset,
                 )?;
             }
