@@ -8,7 +8,7 @@ import json
 import sqlite3
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = (ROOT / "migrations" / "0001_init.sql").read_text(encoding="utf-8")
+MIGRATION = (ROOT / "migrations" / "0001_init.sql").read_text(encoding="utf-8") + "\\n" + (ROOT / "migrations" / "0002_clip_source_asset.sql").read_text(encoding="utf-8")
 PROJECT_ID = "c" * 32
 
 
@@ -27,14 +27,14 @@ def fresh():
 def snapshot(db):
     return {
         "project": db.execute("SELECT revision,next_id,clean_shutdown FROM project").fetchall(),
-        "entities": db.execute("SELECT entity_id,kind,parent_id,parent_kind,data_json FROM entities ORDER BY entity_id").fetchall(),
+        "entities": db.execute("SELECT entity_id,kind,parent_id,parent_kind,data_json,source_asset_id FROM entities ORDER BY entity_id").fetchall(),
         "journal": db.execute("SELECT rev,transaction_id FROM journal ORDER BY rev").fetchall(),
     }
 
 
 def insert_track(db, entity_id="track_1"):
     payload = json.dumps({"id": entity_id, "kind": "track"}, separators=(",", ":"))
-    db.execute("INSERT INTO entities VALUES (?,?,?,?,?)", (entity_id, "track", None, None, payload))
+    db.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)", (entity_id, "track", None, None, payload))
 
 
 def insert_clip(db, entity_id="clip_1", track_id="missing_track"):
