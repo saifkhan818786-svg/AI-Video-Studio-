@@ -102,7 +102,11 @@ impl Store {
             )?;
             verify_schema(&connection)?;
             connection.close().map_err(|(_, error)| error)?;
-            fs::File::open(&temporary)?.sync_all()?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
             // Windows does not reliably permit hard-link creation in all supported
             // environments. Rename is atomic on the same volume and fails rather
             // than replacing an existing destination on Windows.
