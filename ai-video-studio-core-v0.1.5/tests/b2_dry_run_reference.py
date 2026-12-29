@@ -39,7 +39,7 @@ def insert_track(db, entity_id="track_1"):
 
 def insert_clip(db, entity_id="clip_1", track_id="missing_track"):
     payload = json.dumps({"id": entity_id, "kind": "clip", "track_id": track_id}, separators=(",", ":"))
-    db.execute("INSERT INTO entities VALUES (?,?,?,?,?)", (entity_id, "clip", track_id, "track", payload))
+    db.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)", (entity_id, "clip", track_id, "track", payload))
 
 
 def apply_operation(db, scenario):
