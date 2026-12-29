@@ -2,7 +2,8 @@
 from pathlib import Path
 import sqlite3, json
 
-SQL = (Path(__file__).resolve().parents[1] / "migrations" / "0001_init.sql").read_text()
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
 passed = 0
 
 def fresh():
@@ -37,7 +38,7 @@ def ent(c, eid, kind, parent=None, extra=None, rev=1):
     d = {"id": eid, "kind": kind}
     if kind == "clip": d["track_id"] = parent
     if extra: d.update(extra)
-    c.execute("INSERT INTO entities VALUES (?,?,?,?,?)",
+    c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)",
               (eid, kind, parent, "track" if kind == "clip" else None, json.dumps(d)))
 
 def commit_edit(c, tx, label="t", n_cmds=1, state="applied", kind="edit", ref=None, ts=1):
@@ -52,7 +53,7 @@ def commit_edit(c, tx, label="t", n_cmds=1, state="applied", kind="edit", ref=No
 c = fresh()
 # --- the 10 original assertions' intent, re-checked on the revised schema
 check("application_id", c.execute("PRAGMA application_id").fetchone()[0] == 1096176433)
-check("user_version", c.execute("PRAGMA user_version").fetchone()[0] == 1)
+check("user_version", c.execute("PRAGMA user_version").fetchone()[0] == 2)
 check("foreign_keys must be set per connection (fresh connection reads 0)",
       sqlite3.connect(":memory:").execute("PRAGMA foreign_keys").fetchone()[0] == 0)
 ent(c, "track_1", "track"); ent(c, "asset_1", "asset"); ent(c, "clip_1", "clip", "track_1")
@@ -214,6 +215,6 @@ check("B3: failed migration leaves application_id 0", m.execute("PRAGMA applicat
 # required; schema identity alone cannot prove that critical triggers still exist.
 tampered = fresh()
 tampered.execute("DROP TRIGGER journal_action_target_guard")
-check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 1 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
+check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 2 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
 
 print(f"\nALL {passed} CHECKS PASSED (SQLite {sqlite3.sqlite_version})")
