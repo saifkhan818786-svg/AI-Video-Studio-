@@ -1412,7 +1412,12 @@ mod tests {
         };
         assert!(validate_media_location_syntax(&relative).is_ok());
 
-        for invalid in ["../clip.mov", "Media/../../clip.mov", "Media/NUL.txt", "Media/file:stream"] {
+        for invalid in [
+            "../clip.mov",
+            "Media/../../clip.mov",
+            "Media/NUL.txt",
+            "Media/file:stream",
+        ] {
             let location = MediaLocation {
                 kind: MediaLocationKind::ProjectRelative,
                 path: invalid.into(),
