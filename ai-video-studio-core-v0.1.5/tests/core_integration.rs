@@ -36,7 +36,10 @@ fn rust_owned_entity_ids_are_transactional_monotonic_and_undo_safe() {
         }],
     );
     let preview_result = store.dry_run(&preview).unwrap();
-    assert_eq!(preview_result.affected_entities, vec![EntityId("e1".into())]);
+    assert_eq!(
+        preview_result.affected_entities,
+        vec![EntityId("e1".into())]
+    );
     assert_eq!(store.info().unwrap().next_id, 1);
 
     let first = batch(
@@ -66,7 +69,10 @@ fn rust_owned_entity_ids_are_transactional_monotonic_and_undo_safe() {
         }],
     );
     let second_receipt = store.execute(&second).unwrap();
-    assert_eq!(second_receipt.affected_entities, vec![EntityId("e2".into())]);
+    assert_eq!(
+        second_receipt.affected_entities,
+        vec![EntityId("e2".into())]
+    );
 
     let linked_entities = batch(
         "auto-asset-clip",
