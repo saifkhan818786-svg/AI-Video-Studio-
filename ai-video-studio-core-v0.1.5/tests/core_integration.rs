@@ -89,7 +89,7 @@ fn asset_media_location_is_relinkable_undoable_and_reports_missing_files() {
     );
 
     store
-        .undo(2, 3, "media-undo-relink", CommandOrigin::Ui, "Undo relink")
+        .undo(3, 3, "media-undo-relink", CommandOrigin::Ui, "Undo relink")
         .unwrap();
     assert_eq!(
         store.media_availability(&asset_id).unwrap(),
@@ -97,7 +97,7 @@ fn asset_media_location_is_relinkable_undoable_and_reports_missing_files() {
     );
     store
         .undo(
-            1,
+            2,
             4,
             "media-undo-location",
             CommandOrigin::Ui,
@@ -110,7 +110,7 @@ fn asset_media_location_is_relinkable_undoable_and_reports_missing_files() {
     );
     store
         .redo(
-            1,
+            2,
             5,
             "media-redo-location",
             CommandOrigin::Ui,
