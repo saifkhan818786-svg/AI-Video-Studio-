@@ -135,5 +135,4 @@ mod tests {
         file.read_to_end(&mut contents).unwrap();
         assert_eq!(contents, b"inside");
     }
-
 }
