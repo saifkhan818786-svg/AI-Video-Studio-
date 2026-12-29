@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite3, json
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
-SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
+SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
 passed = 0
 
 def fresh():
