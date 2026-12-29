@@ -27,10 +27,35 @@ on:
       - ".github/workflows/ai-video-studio-core-v015.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
+  refresh-lockfile:
+    name: Refresh Cargo.lock when dependencies change
+    if: github.event_name == 'push' && github.actor != 'github-actions[bot]' && contains(github.event.head_commit.modified, 'ai-video-studio-core-v0.1.5/Cargo.toml')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-video-studio-core-v0.1.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - name: Regenerate and commit the dependency lockfile
+        run: |
+          cargo generate-lockfile
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "build: refresh Cargo.lock"
+            git push
+          fi
+
   verify:
+    needs: refresh-lockfile
+    if: always() && needs.refresh-lockfile.result != 'failure' && needs.refresh-lockfile.result != 'cancelled'
     name: Verify (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -42,6 +67,8 @@ jobs:
         working-directory: ai-video-studio-core-v0.1.5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && format('refs/heads/{0}', github.ref_name) || github.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
