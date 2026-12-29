@@ -1323,33 +1323,25 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
 }
 
 fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
-    let path = location.path.as_str();
-    if path.is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
-        return Err(CoreError::InvalidCommand("invalid media path".into()));
-    }
     match location.kind {
         MediaLocationKind::ProjectRelative => {
-            let parsed = Path::new(path);
-            if parsed.is_absolute()
-                || parsed.components().any(|component| {
-                    matches!(
-                        component,
-                        std::path::Component::ParentDir
-                            | std::path::Component::RootDir
-                            | std::path::Component::Prefix(_)
-                    )
-                })
-            {
-                return Err(CoreError::InvalidCommand(
-                    "project-relative media path must stay inside the project folder".into(),
-                ));
-            }
+            crate::media_path::normalize_project_relative(&location.path)?;
         }
         MediaLocationKind::ExternalAbsolute => {
-            if !Path::new(path).is_absolute() {
-                return Err(CoreError::InvalidCommand(
-                    "external media path must be absolute on this platform".into(),
-                ));
+            let parsed = crate::media_path::parse_external_absolute(&location.path)?;
+            let host_flavor = if cfg!(windows) {
+                crate::media_path::PathFlavor::Windows
+            } else {
+                crate::media_path::PathFlavor::Posix
+            };
+            match parsed {
+                crate::media_path::ParsedMediaPath::ExternalAbsolute { flavor, .. }
+                    if flavor == host_flavor => {}
+                _ => {
+                    return Err(CoreError::InvalidCommand(
+                        "external media path belongs to a different platform".into(),
+                    ));
+                }
             }
         }
     }
@@ -1361,7 +1353,8 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
     let candidate = match location.kind {
         MediaLocationKind::ProjectRelative => {
             let root = project_path.parent().unwrap_or_else(|| Path::new("."));
-            root.join(&location.path)
+            let normalized = crate::media_path::normalize_project_relative(&location.path)?;
+            root.join(normalized)
         }
         MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
     };
