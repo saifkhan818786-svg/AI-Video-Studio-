@@ -730,10 +730,7 @@ fn writer_lock_child_process_probe() {
     };
     let path = std::path::PathBuf::from(path);
     match std::env::var("AVS_LOCK_PROBE_MODE").as_deref() {
-        Ok("locked") => assert!(matches!(
-            Store::open(&path),
-            Err(CoreError::ProjectInUse)
-        )),
+        Ok("locked") => assert!(matches!(Store::open(&path), Err(CoreError::ProjectInUse))),
         Ok("unlocked") => {
             Store::open(&path).unwrap().close().unwrap();
         }
