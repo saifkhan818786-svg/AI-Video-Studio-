@@ -83,6 +83,7 @@ fn rust_owned_entity_ids_are_transactional_monotonic_and_undo_safe() {
             },
             Command::CreateClipAuto {
                 track_id: EntityId("e2".into()),
+                asset_id: EntityId("e3".into()),
                 start_ticks: 0,
                 source_in_ticks: 0,
                 source_out_ticks: 141_120_000,
@@ -138,6 +139,133 @@ fn rust_owned_entity_ids_skip_collisions_with_legacy_ids() {
     let receipt = store.execute(&automatic).unwrap();
     assert_eq!(receipt.affected_entities, vec![EntityId("e2".into())]);
     assert_eq!(store.info().unwrap().next_id, 3);
+    store.close().unwrap();
+}
+
+#[test]
+fn clip_source_asset_link_survives_history_and_blocks_orphaned_media() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("clip-source-asset.avs");
+    let mut store = Store::create(&path, "Clip source asset", config()).unwrap();
+
+    let create = batch(
+        "source-asset-create",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Video".into(),
+            },
+            Command::CreateAssetAuto {
+                name: "Original footage".into(),
+            },
+            Command::CreateClipAuto {
+                track_id: EntityId("e1".into()),
+                asset_id: EntityId("e2".into()),
+                start_ticks: 0,
+                source_in_ticks: 0,
+                source_out_ticks: 141_120_000,
+            },
+        ],
+    );
+    let receipt = store.execute(&create).unwrap();
+    assert_eq!(
+        receipt.affected_entities,
+        vec![
+            EntityId("e1".into()),
+            EntityId("e2".into()),
+            EntityId("e3".into())
+        ]
+    );
+
+    let source_asset: Option<String> = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT source_asset_id FROM entities WHERE entity_id='e3'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(source_asset.as_deref(), Some("e2"));
+
+    let delete_source = batch(
+        "source-asset-delete",
+        1,
+        vec![Command::DeleteEntity {
+            entity_id: EntityId("e2".into()),
+        }],
+    );
+    assert!(matches!(
+        store.execute(&delete_source),
+        Err(CoreError::CorruptProject)
+    ));
+    assert_eq!(store.info().unwrap().revision, 1);
+
+    store
+        .undo(
+            1,
+            1,
+            "source-asset-undo",
+            CommandOrigin::Ui,
+            "Undo clip and source asset",
+        )
+        .unwrap();
+    let remaining: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT count(*) FROM entities", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(remaining, 0);
+
+    store
+        .redo(
+            1,
+            2,
+            "source-asset-redo",
+            CommandOrigin::Ui,
+            "Redo clip and source asset",
+        )
+        .unwrap();
+    let restored_source: Option<String> = Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT source_asset_id FROM entities WHERE entity_id='e3'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(restored_source.as_deref(), Some("e2"));
+    store.close().unwrap();
+}
+
+#[test]
+fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("legacy-v1.avs");
+    let connection = Connection::open(&path).unwrap();
+    configure_connection(&connection).unwrap();
+    connection.execute_batch(MIGRATION).unwrap();
+    connection
+        .execute(
+            "INSERT INTO project (singleton_id, project_id, name, ticks_per_second, max_duration_ticks, fps_num, fps_den, sample_rate, revision, next_id, created_unix_ms, clean_shutdown) VALUES (1, ?1, 'Legacy V1', 141120000, 50803200000000, 30000, 1001, 48000, 0, 1, 0, 1)",
+            ["d".repeat(32)],
+        )
+        .unwrap();
+    connection.close().unwrap();
+
+    let store = Store::open(&path).unwrap();
+    let version: i64 = store
+        .connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+    let has_source_asset: i64 = store
+        .connection
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('entities') WHERE name='source_asset_id'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(has_source_asset, 1);
     store.close().unwrap();
 }
 
