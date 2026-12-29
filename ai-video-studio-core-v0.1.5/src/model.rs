@@ -49,6 +49,21 @@ pub struct EntityDraft {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
+    /// Create a track using the project's transaction-owned monotonic ID allocator.
+    CreateTrackAuto {
+        name: String,
+    },
+    /// Create a source asset using the project's transaction-owned monotonic ID allocator.
+    CreateAssetAuto {
+        name: String,
+    },
+    /// Create a clip using the project's transaction-owned monotonic ID allocator.
+    CreateClipAuto {
+        track_id: EntityId,
+        start_ticks: i64,
+        source_in_ticks: i64,
+        source_out_ticks: i64,
+    },
     CreateTrack {
         track: EntityDraft,
     },
