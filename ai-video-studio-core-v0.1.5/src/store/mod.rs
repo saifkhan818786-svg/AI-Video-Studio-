@@ -16,12 +16,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const APPLICATION_ID: i64 = 1_096_176_433;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT_MS: u64 = 5_000;
 const MAX_COMMANDS: usize = 256;
 const MAX_JOURNAL_JSON_BYTES: usize = 1_048_576;
 const MAX_ENTITY_JSON_BYTES: usize = 65_536;
 const MIGRATION: &str = include_str!("../../migrations/0001_init.sql");
+const MIGRATION_V2: &str = include_str!("../../migrations/0002_clip_source_asset.sql");
 const EXPECTED_FINGERPRINT: &str = include_str!("../../schema_fingerprint.txt");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +31,8 @@ struct EntityRecord {
     kind: String,
     parent_id: Option<String>,
     parent_kind: Option<String>,
+    #[serde(default)]
+    source_asset_id: Option<String>,
     data_json: String,
 }
 
@@ -89,6 +92,7 @@ impl Store {
             let connection = Connection::open(&temporary)?;
             configure_connection(&connection)?;
             connection.execute_batch(MIGRATION)?;
+            connection.execute_batch(MIGRATION_V2)?;
             let project_id = uuid::Uuid::new_v4().simple().to_string();
             let created_ms = now_ms()?;
             connection.execute(
@@ -133,8 +137,15 @@ impl Store {
             return Err(CoreError::WrongApplicationId);
         }
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version != SCHEMA_VERSION {
-            return Err(CoreError::UnsupportedSchemaVersion(version));
+        match version {
+            1 => connection.execute_batch(MIGRATION_V2)?,
+            SCHEMA_VERSION => {}
+            other => return Err(CoreError::UnsupportedSchemaVersion(other)),
+        }
+        let upgraded_version: i64 =
+            connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if upgraded_version != SCHEMA_VERSION {
+            return Err(CoreError::UnsupportedSchemaVersion(upgraded_version));
         }
         verify_schema(&connection)?;
         let info = read_project_info(&connection)?;
