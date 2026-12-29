@@ -2,7 +2,7 @@ use crate::error::{CoreError, Result};
 use crate::json::{canonical_json, parse_strict_json};
 use crate::model::{
     Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
-    Preview, ProjectConfig, ProjectInfo,
+    EntitySnapshot, Preview, ProjectConfig, ProjectInfo,
 };
 use crate::time::{FrameRate, Ticks, MAX_TICKS};
 use fs2::FileExt;
@@ -173,6 +173,41 @@ impl Store {
 
     pub fn info(&self) -> Result<ProjectInfo> {
         read_project_info(&self.connection)
+    }
+
+    /// Read one entity without changing the project revision or journal.
+    pub fn get_entity(&self, id: &EntityId) -> Result<Option<EntitySnapshot>> {
+        validate_entity_id(id)?;
+        load_entity(&self.connection, &id.0)?
+            .map(entity_snapshot)
+            .transpose()
+    }
+
+    /// Read entities in stable order. Passing None returns all entity kinds.
+    pub fn list_entities(&self, kind: Option<EntityKind>) -> Result<Vec<EntitySnapshot>> {
+        let kind_filter = kind.map(EntityKind::as_str);
+        let mut statement = self.connection.prepare(
+            "SELECT entity_id, kind, parent_id, parent_kind, data_json, source_asset_id
+             FROM entities
+             WHERE (?1 IS NULL OR kind = ?1)
+             ORDER BY CASE kind WHEN 'track' THEN 0 WHEN 'clip' THEN 1 WHEN 'asset' THEN 2 ELSE 3 END,
+                      entity_id",
+        )?;
+        let records = statement.query_map(params![kind_filter], |row| {
+            Ok(EntityRecord {
+                entity_id: row.get(0)?,
+                kind: row.get(1)?,
+                parent_id: row.get(2)?,
+                parent_kind: row.get(3)?,
+                data_json: row.get(4)?,
+                source_asset_id: row.get(5)?,
+            })
+        })?;
+        let mut snapshots = Vec::new();
+        for record in records {
+            snapshots.push(entity_snapshot(record?)?);
+        }
+        Ok(snapshots)
     }
 
     pub fn execute(&mut self, batch: &CommandBatch) -> Result<CommandReceipt> {
@@ -1115,6 +1150,22 @@ fn load_entity(connection: &Connection, id: &str) -> Result<Option<EntityRecord>
             },
         )
         .optional()?)
+}
+
+fn entity_snapshot(record: EntityRecord) -> Result<EntitySnapshot> {
+    let kind = match record.kind.as_str() {
+        "asset" => EntityKind::Asset,
+        "track" => EntityKind::Track,
+        "clip" => EntityKind::Clip,
+        _ => return Err(CoreError::CorruptProject),
+    };
+    Ok(EntitySnapshot {
+        id: EntityId(record.entity_id),
+        kind,
+        parent_id: record.parent_id.map(EntityId),
+        source_asset_id: record.source_asset_id.map(EntityId),
+        data_json: record.data_json,
+    })
 }
 
 fn require_entity(connection: &Connection, id: &EntityId, kind: &str) -> Result<EntityRecord> {
