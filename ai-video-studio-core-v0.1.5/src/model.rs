@@ -60,6 +60,7 @@ pub enum Command {
     /// Create a clip using the project's transaction-owned monotonic ID allocator.
     CreateClipAuto {
         track_id: EntityId,
+        asset_id: EntityId,
         start_ticks: i64,
         source_in_ticks: i64,
         source_out_ticks: i64,
@@ -74,6 +75,16 @@ pub enum Command {
     CreateAsset {
         asset: EntityDraft,
     },
+    /// Create a clip with an explicit ID and a validated source asset.
+    CreateClipFromAsset {
+        id: EntityId,
+        track_id: EntityId,
+        asset_id: EntityId,
+        start_ticks: i64,
+        source_in_ticks: i64,
+        source_out_ticks: i64,
+    },
+    /// Legacy clip creation retained for reading older projects and callers.
     CreateClip {
         id: EntityId,
         track_id: EntityId,
