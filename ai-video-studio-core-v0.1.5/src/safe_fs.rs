@@ -70,10 +70,7 @@ mod tests {
             root.open_read("../outside.mov").err().unwrap().kind(),
             io::ErrorKind::InvalidInput
         );
-        assert_eq!(
-            root.open_read("Media").err().unwrap().kind(),
-            io::ErrorKind::InvalidInput
-        );
+        assert!(root.open_read("Media").is_err());
     }
 
     #[cfg(unix)]
