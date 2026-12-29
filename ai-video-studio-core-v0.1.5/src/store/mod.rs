@@ -1152,21 +1152,58 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
             return Err(CoreError::HistoryConflict);
         }
     }
-    for change in changes {
+
+    // Remove children before parents so clip -> track and clip -> asset foreign keys
+    // remain valid even when a single undo removes an entire edit batch.
+    let mut removals: Vec<&Change> = changes
+        .iter()
+        .filter(|change| {
+            let desired = if undo { &change.before } else { &change.after };
+            desired.is_none()
+        })
+        .collect();
+    removals.sort_by_key(|change| {
+        let current = if undo {
+            change.after.as_ref()
+        } else {
+            change.before.as_ref()
+        };
+        match current.map(|entity| entity.kind.as_str()) {
+            Some("clip") => 0,
+            Some(_) => 1,
+            None => 2,
+        }
+    });
+    for change in removals {
+        connection.execute(
+            "DELETE FROM entities WHERE entity_id=?1",
+            [&change.entity_id],
+        )?;
+    }
+
+    // Restore parent entities before clips that reference them.
+    let mut restorations: Vec<&Change> = changes
+        .iter()
+        .filter(|change| {
+            let desired = if undo { &change.before } else { &change.after };
+            desired.is_some()
+        })
+        .collect();
+    restorations.sort_by_key(|change| {
         let desired = if undo { &change.before } else { &change.after };
-        match desired {
-            Some(entity) => {
-                if load_entity(connection, &change.entity_id)?.is_some() {
-                    update_entity(connection, entity)?;
-                } else {
-                    insert_record(connection, entity)?;
-                }
-            }
-            None => {
-                connection.execute(
-                    "DELETE FROM entities WHERE entity_id=?1",
-                    [&change.entity_id],
-                )?;
+        match desired.map(|entity| entity.kind.as_str()) {
+            Some("clip") => 1,
+            Some(_) => 0,
+            None => 2,
+        }
+    });
+    for change in restorations {
+        let desired = if undo { &change.before } else { &change.after };
+        if let Some(entity) = desired {
+            if load_entity(connection, &change.entity_id)?.is_some() {
+                update_entity(connection, entity)?;
+            } else {
+                insert_record(connection, entity)?;
             }
         }
     }
