@@ -10,7 +10,7 @@ import json
 import sqlite3
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
-MIGRATION = (MIGRATIONS / "0001_init.sql").read_text() + "\\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
+MIGRATION = (MIGRATIONS / "0001_init.sql").read_text() + "\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
 
 
 def open_migrated():
