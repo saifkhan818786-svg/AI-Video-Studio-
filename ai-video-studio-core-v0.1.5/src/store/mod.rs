@@ -1348,32 +1348,24 @@ fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
     Ok(())
 }
 
-fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<PathBuf> {
+fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<()> {
     validate_media_location_syntax(location)?;
-    let candidate = match location.kind {
+    match location.kind {
         MediaLocationKind::ProjectRelative => {
             let root = project_path.parent().unwrap_or_else(|| Path::new("."));
-            let normalized = crate::media_path::normalize_project_relative(&location.path)?;
-            root.join(normalized)
+            let safe_root = crate::safe_fs::SafeProjectMediaRoot::open(root)?;
+            let _file = safe_root.open_read(&location.path)?;
         }
-        MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
-    };
-    let canonical = fs::canonicalize(&candidate)?;
-    if location.kind == MediaLocationKind::ProjectRelative {
-        let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
-        if !canonical.starts_with(root) {
-            return Err(CoreError::InvalidCommand(
-                "media path resolves outside the project folder".into(),
-            ));
+        MediaLocationKind::ExternalAbsolute => {
+            let file = fs::File::open(PathBuf::from(&location.path))?;
+            if !file.metadata()?.is_file() {
+                return Err(CoreError::InvalidCommand(
+                    "media path must point to a regular file".into(),
+                ));
+            }
         }
     }
-    let metadata = fs::metadata(&canonical)?;
-    if !metadata.is_file() {
-        return Err(CoreError::InvalidCommand(
-            "media path must point to a regular file".into(),
-        ));
-    }
-    Ok(canonical)
+    Ok(())
 }
 
 fn validate_media_location_file(project_path: &Path, location: &MediaLocation) -> Result<()> {
