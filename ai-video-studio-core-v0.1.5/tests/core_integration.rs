@@ -242,7 +242,9 @@ fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
     let path = temp.path().join("legacy-v1.avs");
     let connection = Connection::open(&path).unwrap();
     connection
-        .execute_batch("PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF;")
+        .execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; PRAGMA trusted_schema=OFF;",
+        )
         .unwrap();
     connection
         .execute_batch(include_str!("../migrations/0001_init.sql"))
