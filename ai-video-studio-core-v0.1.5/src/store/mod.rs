@@ -1191,7 +1191,7 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
         .collect();
     restorations.sort_by_key(|change| {
         let desired = if undo { &change.before } else { &change.after };
-        match desired.map(|entity| entity.kind.as_str()) {
+        match desired.as_ref().map(|entity| entity.kind.as_str()) {
             Some("clip") => 1,
             Some(_) => 0,
             None => 2,
