@@ -1354,7 +1354,15 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
         MediaLocationKind::ProjectRelative => {
             let root = project_path.parent().unwrap_or_else(|| Path::new("."));
             let safe_root = crate::safe_fs::SafeProjectMediaRoot::open(root)?;
-            let _file = safe_root.open_read(&location.path)?;
+            let _file = safe_root.open_read(&location.path).map_err(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    CoreError::Io(error)
+                } else {
+                    CoreError::InvalidCommand(
+                        "project media path is inaccessible or escapes the project root".into(),
+                    )
+                }
+            })?;
         }
         MediaLocationKind::ExternalAbsolute => {
             let file = fs::File::open(PathBuf::from(&location.path))?;
