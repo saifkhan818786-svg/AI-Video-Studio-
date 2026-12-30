@@ -31,8 +31,9 @@ was not implemented or tested.
   and busy-timeout configuration/verification; an OS-backed exclusive project
   lock released automatically when the process exits.
 - Typed Rust command engine for track, asset, and clip creation/update/delete,
-  transaction-owned monotonic entity IDs, revision checking, idempotent retries,
-  dry runs, snapshots, undo, and redo.
+  including undoable `SplitClip` with preserved source mapping, transaction-owned
+  monotonic entity IDs, revision checking, idempotent retries, dry runs, snapshots,
+  undo, and redo.
 - Clip-to-asset referential integrity enforced by SQLite, including consistency
   between the relational source_asset_id column and canonical entity JSON.
 - Transaction commit/rollback outcome reconciliation for ambiguous SQLite errors.
@@ -65,8 +66,7 @@ was not implemented or tested.
   behaviour and remaining gaps.
 - Python validation scripts plus Rust unit and filesystem-backed integration
   tests. The active root GitHub Actions workflow runs the ordered Python and Rust
-  verification suite on `ubuntu-latest`. Windows/macOS coverage is not currently
-  guaranteed by this workflow; separate platform runs must be checked explicitly.
+  verification suite on `ubuntu-latest`, `windows-latest`, and `macos-26-intel`.
 
 ## Known gaps (not represented as complete)
 
