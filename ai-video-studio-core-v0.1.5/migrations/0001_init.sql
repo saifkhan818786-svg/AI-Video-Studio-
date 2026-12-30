@@ -42,6 +42,8 @@ WHEN NEW.revision != OLD.revision + 1
   OR NEW.revision != (SELECT COALESCE(MAX(rev), 0) FROM journal)
 BEGIN SELECT RAISE(ABORT, 'revision must advance by 1 and match the journal'); END;
 
+-- Duplicate-key detection groups each json_tree node by its parent and key in one traversal.
+-- Array child indexes are unique by construction, so duplicate groups can only be object keys.
 -- Entity data is canonical JSON with required text identity fields. IS comparisons
 -- and explicit json_type(... ) IS 'text' prevent CHECK-NULL from accepting missing keys.
 CREATE TABLE entities (
@@ -80,8 +82,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.data_json) AS node
-      JOIN json_tree(NEW.data_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 )
@@ -95,8 +96,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.data_json) AS node
-      JOIN json_tree(NEW.data_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 )
@@ -189,8 +189,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.commands_json) AS node
-      JOIN json_tree(NEW.commands_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 ) OR EXISTS (
@@ -199,8 +198,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.changes_json) AS node
-      JOIN json_tree(NEW.changes_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 )
@@ -214,8 +212,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.commands_json) AS node
-      JOIN json_tree(NEW.commands_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 ) OR EXISTS (
@@ -224,8 +221,7 @@ WHEN EXISTS (
 ) OR EXISTS (
     SELECT 1
       FROM json_tree(NEW.changes_json) AS node
-      JOIN json_tree(NEW.changes_json) AS parent ON parent.id = node.parent
-     WHERE parent.type = 'object'
+     WHERE node.parent IS NOT NULL
      GROUP BY node.parent, node.key
     HAVING count(*) > 1
 )

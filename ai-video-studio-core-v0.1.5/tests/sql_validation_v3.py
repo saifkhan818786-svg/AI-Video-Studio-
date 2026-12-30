@@ -96,6 +96,23 @@ check("parent_id != data.track_id rejected", rejected(lambda: c.execute("INSERT 
 check("non-object JSON rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x2','asset',NULL,NULL,'[1,2]')")))
 check("multibyte payload over 64 KiB (bytes) rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x3','asset',NULL,NULL,?)", ('{"id":"x3","n":"' + "\u20ac" * 30000 + '"}',))))
 check("entity JSON duplicate key rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('dup_i','asset',NULL,NULL,?)", ('{"id":"dup_i","kind":"asset","n":1,"n":2}',))))
+
+# Large sibling sets exercise the bounded, single-pass duplicate-key trigger path.
+large_fields = {f"k{i}": {"v": [i, i + 1]} for i in range(1000)}
+large_started = __import__("time").perf_counter()
+ent(c, "large_valid", "asset", extra={"payload": large_fields})
+large_elapsed = __import__("time").perf_counter() - large_started
+check("large 1000-key entity JSON passes duplicate-key validation under 2 seconds",
+      large_elapsed < 2.0)
+large_duplicate = ('{"id":"large_duplicate","kind":"asset","payload":{' +
+                   ','.join(f'"k{i}":{i}' for i in range(1000)) + ',"k0":0}}')
+large_duplicate_started = __import__("time").perf_counter()
+large_duplicate_rejected = rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)",
+    ("large_duplicate", "asset", None, None, large_duplicate)))
+large_duplicate_elapsed = __import__("time").perf_counter() - large_duplicate_started
+check("large nested duplicate key is rejected in under 2 seconds",
+      large_duplicate_rejected and large_duplicate_elapsed < 2.0)
 check("entity JSON float rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('float_i','asset',NULL,NULL,?)", ('{"id":"float_i","kind":"asset","n":1.5}',))))
 check("entity JSON duplicate key rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1,"n":2}',))))
 check("entity JSON float rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1.5}',))))
