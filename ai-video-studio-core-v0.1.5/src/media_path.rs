@@ -152,6 +152,41 @@ mod tests {
     }
 
     #[test]
+    fn project_path_normalization_preserves_case_and_unicode() {
+        assert_eq!(
+            normalize_project_relative("素材/CameraA/Клип.mov").unwrap(),
+            "素材/CameraA/Клип.mov"
+        );
+        assert_eq!(
+            normalize_project_relative("Media/clip.mov").unwrap(),
+            "Media/clip.mov"
+        );
+        assert_eq!(
+            normalize_project_relative("media/clip.mov").unwrap(),
+            "media/clip.mov"
+        );
+    }
+
+    #[test]
+    fn external_paths_reject_malformed_unc_and_device_namespaces() {
+        for path in [
+            "\\\\server",
+            "\\\\server\\",
+            "//server",
+            "\\\\?\\C:\\clip.mov",
+            "\\\\.\\PhysicalDrive0",
+            "C:relative\\clip.mov",
+            "relative\\clip.mov",
+            "",
+        ] {
+            assert!(
+                parse_external_absolute(path).is_err(),
+                "accepted malformed external path {path:?}"
+            );
+        }
+    }
+
+    #[test]
     fn external_paths_keep_their_original_platform_flavor() {
         assert_eq!(
             parse_external_absolute("C:\\Media\\clip.mov").unwrap(),
