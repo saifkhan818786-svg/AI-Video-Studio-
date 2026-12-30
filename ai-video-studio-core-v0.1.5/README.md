@@ -102,7 +102,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo build --locked --all-targets
 ```
 
-The active workflow currently verifies on Linux only. See `TEST_REPORT.md` for
-the recorded environment, result counts, and CI run. The downloadable archive
+The active workflow verifies on Linux, Windows, and macOS. See `TEST_REPORT.md`
+for the recorded environment, result counts, and CI run. The downloadable archive
 has an adjacent `.sha256` sidecar; verify it with
 `sha256sum -c <archive>.sha256`.

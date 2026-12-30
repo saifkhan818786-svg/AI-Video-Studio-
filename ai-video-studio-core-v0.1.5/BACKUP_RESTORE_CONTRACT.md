@@ -54,9 +54,10 @@ coordination guarantee.
    (which now cover snapshot/copy, validation, normal-open validation, sync,
    and publication boundaries) to include real filesystem errors such as
    permission denial and disk-full where CI can reproduce them.
-2. Expand automated platform coverage for Windows and macOS, including
+2. Expand automated path/race coverage for Windows and macOS, including
    destination races, path aliases, symlinked parents, and cleanup after
-   interruption. The currently active root workflow is Linux-only.
+   interruption. The active workflow now runs all three operating systems,
+   but platform-specific results still need to pass and be inspected.
 4. Add broader backup-specific tests for concurrent readers and any future WAL
    mode. WAL is currently disabled; if enabled, test committed data still
    residing in WAL at snapshot time.
@@ -90,7 +91,7 @@ coordination guarantee.
 - Validate the temporary restore through the normal Store-open path before
   publication and verify temporary lock-sidecar cleanup.
 - Run and inspect Windows, macOS, and Linux CI evidence for the supported
-  filesystem operations.
+  filesystem operations; do not close this contract on Linux-only evidence.
 - If WAL is enabled later, verify committed WAL-resident data is included.
 
 Do not mark this contract complete until all remaining requirements above have

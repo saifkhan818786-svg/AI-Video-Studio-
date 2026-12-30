@@ -34,7 +34,7 @@ permissions:
 
 concurrency:
   group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh-lockfile:
@@ -68,10 +68,14 @@ jobs:
           fi
 
   verify:
-    name: Verify (ubuntu-latest)
+    name: Verify (${{ matrix.os }})
     needs: refresh-lockfile
     if: always() && needs.refresh-lockfile.result != 'failure' && needs.refresh-lockfile.result != 'cancelled'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     defaults:
@@ -113,4 +117,4 @@ jobs:
       - name: 5. cargo build
         run: cargo build --locked --all-targets
 
-# CI is intentionally Linux-only and ordered fmt -> clippy -> check -> test -> build.
+# CI verifies Linux, Windows, and macOS independently; each runner uses fmt -> clippy -> check -> test -> build.
