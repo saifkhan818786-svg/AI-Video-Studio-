@@ -524,8 +524,7 @@ fn split_clip_preserves_source_mapping_and_supports_dry_run_undo_redo() {
     assert_eq!(store.info().unwrap().next_id, 5);
 
     let first = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
-    let first_data: serde_json::Value =
-        serde_json::from_str(&first.data_json).unwrap();
+    let first_data: serde_json::Value = serde_json::from_str(&first.data_json).unwrap();
     assert_eq!(first.parent_id, Some(EntityId("e1".into())));
     assert_eq!(first.source_asset_id, Some(EntityId("e2".into())));
     assert_eq!(first_data["start_ticks"], 100);
@@ -533,8 +532,7 @@ fn split_clip_preserves_source_mapping_and_supports_dry_run_undo_redo() {
     assert_eq!(first_data["source_out_ticks"], 270);
 
     let second = store.get_entity(&EntityId("e4".into())).unwrap().unwrap();
-    let second_data: serde_json::Value =
-        serde_json::from_str(&second.data_json).unwrap();
+    let second_data: serde_json::Value = serde_json::from_str(&second.data_json).unwrap();
     assert_eq!(second.parent_id, Some(EntityId("e1".into())));
     assert_eq!(second.source_asset_id, Some(EntityId("e2".into())));
     assert_eq!(second_data["start_ticks"], 350);
@@ -545,8 +543,7 @@ fn split_clip_preserves_source_mapping_and_supports_dry_run_undo_redo() {
         .undo(2, 2, "split-undo", CommandOrigin::Ui, "Undo split")
         .unwrap();
     let restored = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
-    let restored_data: serde_json::Value =
-        serde_json::from_str(&restored.data_json).unwrap();
+    let restored_data: serde_json::Value = serde_json::from_str(&restored.data_json).unwrap();
     assert_eq!(restored_data["source_out_ticks"], 620);
     assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
     assert_eq!(store.info().unwrap().next_id, 5);
