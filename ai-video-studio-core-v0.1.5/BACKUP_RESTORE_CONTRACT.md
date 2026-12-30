@@ -21,8 +21,12 @@ verified runtime behaviour from remaining requirements. The core exposes
   readable project metadata.
 - The file is synced, then published with a same-volume hard link. Hard-link
   publication is no-clobber: it fails rather than replacing a destination that
-  appears concurrently. The temporary name is removed and the parent directory
-  is synced on Unix where supported.
+  appears concurrently. The temporary name is removed. On Unix, the parent
+  directory is opened and synced before success is reported. If this
+  post-publication sync fails, the API returns
+  `CoreError::PublishedButNotDurable` with the already-published destination
+  path. Callers must treat this as a published file with uncertain crash
+  durability, not as an operation that left no destination.
 - The API returns `BackupReceipt` with canonical path, project ID, captured
   revision, schema version, and byte length.
 
@@ -63,7 +67,10 @@ coordination guarantee.
    residing in WAL at snapshot time.
 5. Exercise and document filesystem-specific durability behaviour. Hard-link
    publication is intentionally selected for no-clobber semantics; if a target
-   filesystem does not support it, the operation must fail safely.
+   filesystem does not support it, the operation must fail safely. The
+   post-publication Unix directory-sync failure is represented by
+   `PublishedButNotDurable`; the destination already exists and must not be
+   blindly retried or treated as absent.
 
 ## Safety and integrity rules
 
@@ -86,8 +93,10 @@ coordination guarantee.
 - Reject corrupt databases and wrong application IDs without publication.
 - Prove no-clobber behaviour when the destination exists or races into existence.
 - Inject failures at backup snapshot, restore copy, validation, normal-open
-  validation, sync, and publication boundaries; assert source/backup integrity,
-  no published destination, and temporary-file cleanup.
+  validation, file sync, publication, and post-publication directory sync.
+  Pre-publication failures must leave no destination; a post-publication sync
+  failure must return `PublishedButNotDurable` and leave a valid destination.
+  Assert source/backup integrity and temporary-file cleanup in both cases.
 - Validate the temporary restore through the normal Store-open path before
   publication and verify temporary lock-sidecar cleanup.
 - Run and inspect Windows, macOS, and Linux CI evidence for the supported
