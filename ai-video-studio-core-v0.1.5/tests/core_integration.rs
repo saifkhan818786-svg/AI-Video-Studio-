@@ -880,7 +880,10 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     assert_eq!(backup.project_id, source_info.project_id);
     assert_eq!(backup.captured_revision, source_info.revision);
     assert_eq!(backup.schema_version, 2);
-    assert_eq!(backup.byte_length, std::fs::metadata(&backup_path).unwrap().len());
+    assert_eq!(
+        backup.byte_length,
+        std::fs::metadata(&backup_path).unwrap().len()
+    );
 
     let restored = Store::restore_from(&backup.path, &restored_path).unwrap();
     assert_eq!(restored, std::fs::canonicalize(&restored_path).unwrap());
@@ -909,7 +912,7 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     let existing = Store::restore_from(&backup.path, &restored_path);
     assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
     assert_eq!(std::fs::read(&restored_path).unwrap(), existing_bytes);
-    assert_eq!(std::fs::read(&backup).unwrap(), backup_bytes);
+    assert_eq!(std::fs::read(&backup.path).unwrap(), backup_bytes);
     source.close().unwrap();
 }
 
