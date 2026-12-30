@@ -854,3 +854,53 @@ fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
     assert_eq!(store.info().unwrap().revision, revision_before_reads);
     store.close().unwrap();
 }
+
+#[test]
+fn backup_restore_preserves_project_identity_entities_and_undo_history() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("source-backup.avs");
+    let restored_path = temp.path().join("restored.avs");
+
+    let mut source = Store::create(&source_path, "Backup source", config()).unwrap();
+    source
+        .execute(&batch(
+            "backup-create-track",
+            0,
+            vec![Command::CreateTrackAuto {
+                name: "Video".into(),
+            }],
+        ))
+        .unwrap();
+    let source_info = source.info().unwrap();
+    let source_entities = source.list_entities(None).unwrap();
+
+    let backup = source.backup_to(&backup_path).unwrap();
+    assert_eq!(backup, std::fs::canonicalize(&backup_path).unwrap());
+
+    let restored = Store::restore_from(&backup, &restored_path).unwrap();
+    assert_eq!(restored, std::fs::canonicalize(&restored_path).unwrap());
+
+    let mut restored_store = Store::open(&restored).unwrap();
+    let restored_info = restored_store.info().unwrap();
+    assert_eq!(restored_info.project_id, source_info.project_id);
+    assert_eq!(restored_info.revision, source_info.revision);
+    assert_eq!(restored_store.list_entities(None).unwrap(), source_entities);
+
+    // Successful undo proves the journal and undo state survived the snapshot.
+    restored_store
+        .undo(
+            1,
+            1,
+            "restore-undo-check",
+            CommandOrigin::Ui,
+            "Verify restored history",
+        )
+        .unwrap();
+    assert!(restored_store.list_entities(None).unwrap().is_empty());
+    restored_store.close().unwrap();
+
+    let existing = Store::restore_from(&backup, &restored_path);
+    assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
+    source.close().unwrap();
+}

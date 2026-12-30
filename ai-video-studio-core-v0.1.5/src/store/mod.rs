@@ -430,6 +430,93 @@ impl Store {
         result
     }
 
+    /// Restore a validated backup to a new .avs destination without replacing files.
+    ///
+    /// The backup is never modified. The restored project is published only after
+    /// its copied SQLite database passes the same integrity and schema checks.
+    pub fn restore_from(
+        backup: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+    ) -> Result<PathBuf> {
+        let backup_requested = backup.as_ref();
+        validate_project_extension(backup_requested)?;
+        let backup_path = fs::canonicalize(backup_requested)?;
+        if !backup_path.is_file() {
+            return Err(CoreError::InvalidCommand(
+                "backup source must be a regular file".into(),
+            ));
+        }
+        validate_snapshot(&backup_path)?;
+
+        let requested = destination.as_ref();
+        validate_project_extension(requested)?;
+        let requested_parent = requested.parent().unwrap_or_else(|| Path::new("."));
+        let parent = fs::canonicalize(requested_parent)?;
+        let filename = requested
+            .file_name()
+            .ok_or_else(|| CoreError::InvalidCommand("restore path has no file name".into()))?;
+        let destination = parent.join(filename);
+        if destination == backup_path || destination.exists() {
+            return Err(CoreError::InvalidCommand(
+                "restore destination must be a new file separate from the backup".into(),
+            ));
+        }
+
+        let mut reserved = None;
+        for attempt in 0..32_u32 {
+            let candidate = parent.join(format!(
+                ".{}.{}.{}.restore.tmp",
+                filename.to_string_lossy(),
+                std::process::id(),
+                attempt
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .read(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    drop(file);
+                    reserved = Some(candidate);
+                    break;
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let temporary = reserved.ok_or_else(|| {
+            CoreError::InvalidCommand("could not reserve restore temporary file".into())
+        })?;
+
+        let result = (|| {
+            fs::copy(&backup_path, &temporary)?;
+            validate_snapshot(&temporary)?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
+
+            // Hard-link publication is atomic and fails if the destination races
+            // into existence; it never replaces an existing project.
+            fs::hard_link(&temporary, &destination)?;
+            fs::remove_file(&temporary)?;
+
+            #[cfg(unix)]
+            if let Ok(directory) = File::open(&parent) {
+                directory.sync_all()?;
+            }
+
+            Ok(fs::canonicalize(&destination)?)
+        })();
+
+        if temporary.exists() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    }
+
     pub fn close(self) -> Result<()> {
         self.connection.execute(
             "UPDATE project SET clean_shutdown = 1 WHERE singleton_id = 1",
