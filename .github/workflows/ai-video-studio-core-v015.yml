@@ -20,9 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}
-  # A newer commit on this PR supersedes older queued verification runs.
-  cancel-in-progress: true
+  group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   refresh-lockfile:
