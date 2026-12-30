@@ -572,16 +572,34 @@ fn split_clip_rejects_timeline_edges_and_outside_positions_without_changes() {
                 Command::CreateTrackAuto {
                     name: "Video".into(),
                 },
+                Command::CreateAssetAuto {
+                    name: "Source".into(),
+                },
                 Command::CreateClipAuto {
                     track_id: EntityId("e1".into()),
-                    asset_id: EntityId("missing-asset".into()),
+                    asset_id: EntityId("e2".into()),
                     start_ticks: 100,
                     source_in_ticks: 20,
                     source_out_ticks: 620,
                 },
             ],
         ))
-        .unwrap_err();
+        .unwrap();
+
+    for (index, split_at_ticks) in [99, 100, 700, 701].into_iter().enumerate() {
+        let result = store.execute(&batch(
+            &format!("invalid-split-{index}"),
+            1,
+            vec![Command::SplitClip {
+                clip_id: EntityId("e3".into()),
+                split_at_ticks,
+            }],
+        ));
+        assert!(matches!(result, Err(CoreError::InvalidTime)));
+        assert_eq!(store.info().unwrap().revision, 1);
+        assert_eq!(store.info().unwrap().next_id, 4);
+        assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+    }
     store.close().unwrap();
 }
 
