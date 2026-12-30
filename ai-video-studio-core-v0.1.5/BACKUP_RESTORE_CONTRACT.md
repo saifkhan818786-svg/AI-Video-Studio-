@@ -1,8 +1,17 @@
 # Project Backup and Restore Contract (Draft)
 
-Status: design contract only. This document does not claim that backup or restore
-is implemented. It is intended to guide the next Rust-core change after the
-stacked media-path/SafeFs prerequisites are integrated.
+Status: draft contract with a first runtime implementation in progress.
+The core currently exposes `Store::backup_to` and `Store::restore_from`,
+both returning the canonical destination path. The implementation validates
+application ID, schema version/fingerprint, SQLite quick-check, foreign keys,
+and project metadata before publication. Restore is limited to a new
+non-existing `.avs` destination and uses no-clobber publication.
+
+This contract remains open: the richer backup receipt (project ID, captured
+revision, schema version, and byte length), deterministic failure injection,
+and full cross-platform verification have not yet been completed. Do not
+describe the contract or the backup/restore milestone as fully closed until
+those gaps are resolved.
 
 ## Goals
 
