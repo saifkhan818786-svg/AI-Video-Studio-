@@ -1,4 +1,4 @@
-name: AI Video Studio Core v0.1.5
+name: AI Video Studio Core v0.1.5 Cross-Platform
 
 on:
   workflow_dispatch:
