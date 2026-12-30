@@ -614,13 +614,15 @@ fn no_op_batches_rollback_metadata_and_leave_transaction_ids_available() {
     let connection = Connection::open(&path).unwrap();
     assert_eq!(
         connection
-            .query_row("SELECT count(*) FROM journal", [], |row| row.get::<_, i64>(0))
+            .query_row("SELECT count(*) FROM journal", [], |row| row
+                .get::<_, i64>(0))
             .unwrap(),
         0
     );
     assert_eq!(
         connection
-            .query_row("SELECT count(*) FROM entities", [], |row| row.get::<_, i64>(0))
+            .query_row("SELECT count(*) FROM entities", [], |row| row
+                .get::<_, i64>(0))
             .unwrap(),
         0
     );
