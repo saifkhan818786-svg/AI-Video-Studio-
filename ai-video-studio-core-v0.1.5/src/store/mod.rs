@@ -67,6 +67,7 @@ enum BackupRestoreStage {
     OpenValidation,
     Sync,
     Publish,
+    #[cfg(unix)]
     DirectorySync,
 }
 
