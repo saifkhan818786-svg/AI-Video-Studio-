@@ -2,19 +2,6 @@ name: AI Video Studio Core v0.1.5
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - ".cargo/config.toml"
-      - "ai-video-studio-core-v0.1.5/Cargo.toml"
-      - "ai-video-studio-core-v0.1.5/Cargo.lock"
-      - "ai-video-studio-core-v0.1.5/README.md"
-      - "ai-video-studio-core-v0.1.5/BACKUP_RESTORE_CONTRACT.md"
-      - "ai-video-studio-core-v0.1.5/src/**"
-      - "ai-video-studio-core-v0.1.5/tests/**"
-      - "ai-video-studio-core-v0.1.5/migrations/**"
-      - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
-      - "ai-video-studio-core-v0.1.5/*.py"
-      - ".github/workflows/ai-video-studio-core-v015.yml"
   pull_request:
     paths:
       - ".cargo/config.toml"
@@ -34,7 +21,8 @@ permissions:
 
 concurrency:
   group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer commit on this PR supersedes older queued verification runs.
+  cancel-in-progress: true
 
 jobs:
   refresh-lockfile:
