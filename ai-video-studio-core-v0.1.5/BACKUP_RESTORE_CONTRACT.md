@@ -38,6 +38,10 @@ coordination guarantee.
   same read-only SQLite integrity/schema/project-metadata checks.
 - Restore copies the source to a unique same-directory temporary file, validates
   that copy, syncs it, and publishes it with no-clobber hard-link semantics.
+- Before publication, the copied temporary project is opened through the normal
+  writable Store-open path using the project's exclusive lock. This verifies
+  connection PRAGMAs, schema, and project metadata; it is closed and its
+  temporary lock sidecar is removed before the copied database is synced.
 - The source backup is not intentionally modified. Existing destinations are
   rejected and are not overwritten.
 - Integration coverage proves restored project identity, revision, entities,
@@ -50,11 +54,7 @@ coordination guarantee.
    publication stages. Existing tests cover corrupt inputs, invalid paths,
    wrong application IDs, destination no-clobber behaviour, and temporary-file
    cleanup on selected failures, but do not simulate every I/O failure stage.
-2. Before publishing a restore, reopen the temporary copy through the normal
-   core Store-open validation path (including connection PRAGMAs and exclusive
-   lock behaviour). Current restore validation uses the read-only snapshot
-   validator; the integration test opens the published result afterwards.
-3. Expand automated platform coverage for Windows and macOS, including
+2. Expand automated platform coverage for Windows and macOS, including
    destination races, path aliases, symlinked parents, and cleanup after
    interruption. The currently active root workflow is Linux-only.
 4. Add broader backup-specific tests for concurrent readers and any future WAL
@@ -87,7 +87,7 @@ coordination guarantee.
 - Inject failures at snapshot, validation, sync, and publication boundaries and
   assert source integrity plus temporary-file cleanup where possible.
 - Validate the temporary restore through the normal Store-open path before
-  publication.
+  publication and verify temporary lock-sidecar cleanup.
 - Run and inspect Windows, macOS, and Linux CI evidence for the supported
   filesystem operations.
 - If WAL is enabled later, verify committed WAL-resident data is included.

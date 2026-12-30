@@ -973,6 +973,15 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
 
     let restored = Store::restore_from(&backup.path, &restored_path).unwrap();
     assert_eq!(restored, std::fs::canonicalize(&restored_path).unwrap());
+    let restore_sidecars = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.ends_with(".restore.tmp") || name.ends_with(".restore.tmp.lock")
+        })
+        .count();
+    assert_eq!(restore_sidecars, 0, "restore temporary files and lock sidecars must be cleaned");
 
     let mut restored_store = Store::open(&restored).unwrap();
     let restored_info = restored_store.info().unwrap();

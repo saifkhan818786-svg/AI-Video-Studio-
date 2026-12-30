@@ -515,6 +515,24 @@ impl Store {
         let result = (|| {
             fs::copy(&backup_path, &temporary)?;
             validate_snapshot(&temporary)?;
+
+            // Exercise the normal writable Store-open path before publication:
+            // this verifies connection PRAGMAs, schema, project metadata, and
+            // the exclusive project lock against the copied database.
+            let mut lock_acquired = false;
+            let open_validation = (|| {
+                let lock_file = acquire_project_lock(&temporary)?;
+                lock_acquired = true;
+                let restored_store = Self::open_locked(&temporary, lock_file)?;
+                restored_store.close()
+            })();
+            if lock_acquired {
+                let mut lock_name = temporary.as_os_str().to_os_string();
+                lock_name.push(".lock");
+                fs::remove_file(PathBuf::from(lock_name))?;
+            }
+            open_validation?;
+
             OpenOptions::new()
                 .read(true)
                 .write(true)

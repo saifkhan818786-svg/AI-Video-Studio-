@@ -80,8 +80,7 @@ render/export pipeline, Tauri bindings, or React timeline/media-bin UI.
 Further core hardening remains: capability-scoped external-absolute access,
 managed-media write/move operations, Windows/macOS symlink and race tests,
 integration of retained safe file handles into future preview/render consumers,
-deterministic backup/restore failure-injection tests, restore-time validation
-through the normal Store-open path before publication, broader path-alias and
+deterministic backup/restore failure-injection tests, broader path-alias and
 symlink-parent tests, project-size warning, randomized model-based history tests,
 and a defined policy for non-undoable system-origin edits. WAL is not enabled.
 The .avs format and implementation remain provisional until these gaps are
