@@ -100,7 +100,10 @@ mod tests {
 
         // The target itself ends in '/', even though the caller's path does not.
         // This guards against symlink resolvers that accidentally follow such targets.
-        let target = format!("../{}/", outside.path().file_name().unwrap().to_string_lossy());
+        let target = format!(
+            "../{}/",
+            outside.path().file_name().unwrap().to_string_lossy()
+        );
         symlink(target, project.path().join("escape")).unwrap();
 
         let root = SafeProjectMediaRoot::open(project.path()).unwrap();
