@@ -1076,6 +1076,15 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
                     return Err(CoreError::InvalidTime);
                 }
             }
+            Command::SplitClip {
+                clip_id,
+                split_at_ticks,
+            } => {
+                validate_entity_id(clip_id)?;
+                if *split_at_ticks < 0 || *split_at_ticks > MAX_TICKS {
+                    return Err(CoreError::InvalidTime);
+                }
+            }
             Command::SetAssetLocation { asset_id, location } => {
                 validate_entity_id(asset_id)?;
                 validate_media_location_syntax(location)?;
@@ -1306,6 +1315,67 @@ fn apply_commands(
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
+            Command::SplitClip {
+                clip_id,
+                split_at_ticks,
+            } => {
+                let mut entity = require_entity(connection, clip_id, "clip")?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                let object = data.as_object_mut().ok_or(CoreError::CorruptProject)?;
+                let start = object
+                    .get("start_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let source_in = object
+                    .get("source_in_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let source_out = object
+                    .get("source_out_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let duration = source_out
+                    .checked_sub(source_in)
+                    .ok_or(CoreError::InvalidTime)?;
+                let timeline_end = start
+                    .checked_add(duration)
+                    .ok_or(CoreError::InvalidTime)?;
+                if *split_at_ticks <= start || *split_at_ticks >= timeline_end {
+                    return Err(CoreError::InvalidTime);
+                }
+                let source_offset = split_at_ticks
+                    .checked_sub(start)
+                    .ok_or(CoreError::InvalidTime)?;
+                let source_split = source_in
+                    .checked_add(source_offset)
+                    .ok_or(CoreError::InvalidTime)?;
+                if source_split <= source_in || source_split >= source_out {
+                    return Err(CoreError::InvalidTime);
+                }
+
+                object.insert(
+                    "source_out_ticks".into(),
+                    serde_json::Value::from(source_split),
+                );
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+
+                let track_id = EntityId(
+                    entity.parent_id.clone().ok_or(CoreError::CorruptProject)?,
+                );
+                let asset_id = entity.source_asset_id.clone().map(EntityId);
+                let second_clip_id = allocate_entity_id(connection)?;
+                remember_before(connection, &mut before, &second_clip_id)?;
+                insert_clip(
+                    connection,
+                    &second_clip_id,
+                    &track_id,
+                    asset_id.as_ref(),
+                    *split_at_ticks,
+                    source_split,
+                    source_out,
+                )?;
+            }
             Command::SetAssetLocation { asset_id, location } => {
                 let mut entity = require_entity(connection, asset_id, "asset")?;
                 validate_media_location_file(project_path, location)?;
@@ -1422,7 +1492,9 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::RenameTrack { track_id, .. } => Some(track_id),
         Command::CreateAsset { asset } => Some(&asset.id),
         Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
-        Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
+        Command::MoveClip { clip_id, .. }
+        | Command::TrimClip { clip_id, .. }
+        | Command::SplitClip { clip_id, .. } => Some(clip_id),
         Command::SetAssetLocation { asset_id, .. } | Command::ClearAssetLocation { asset_id } => {
             Some(asset_id)
         }
