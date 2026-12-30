@@ -108,3 +108,5 @@ jobs:
           python tests/sql_validation_v3.py
           python tests/schema_fingerprint_reference.py
           python tests/b2_dry_run_reference.py
+
+# CI is intentionally single-runner and ordered fmt -> clippy -> check -> test -> build.
