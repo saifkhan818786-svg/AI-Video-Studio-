@@ -240,4 +240,20 @@ tampered = fresh()
 tampered.execute("DROP TRIGGER journal_action_target_guard")
 check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 2 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
 
+# --- REPLACE semantics: append-only journal protection depends on per-connection recursive_triggers
+replace_guarded = fresh()
+commit_edit(replace_guarded, "replace-protected")
+replace_guarded.execute("PRAGMA recursive_triggers=ON")
+check("REPLACE cannot remove append-only journal row when recursive_triggers is ON", rejected(lambda: replace_guarded.execute(
+    "INSERT OR REPLACE INTO journal VALUES (2,'replace-protected','ui','edit','replacement','[{}]','[]',NULL,'applied',2)"
+)))
+replace_unguarded = fresh()
+commit_edit(replace_unguarded, "replace-unprotected")
+replace_unguarded.execute("PRAGMA recursive_triggers=OFF")
+replace_unguarded.execute(
+    "INSERT OR REPLACE INTO journal VALUES (2,'replace-unprotected','ui','edit','replacement','[{}]','[]',NULL,'applied',2)"
+)
+check("REPLACE bypass is reproducible when recursive_triggers is OFF (configuration must enforce ON)",
+      replace_unguarded.execute("SELECT rev, label FROM journal").fetchall() == [(2, "replacement")])
+
 print(f"\nALL {passed} CHECKS PASSED (SQLite {sqlite3.sqlite_version})")
