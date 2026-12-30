@@ -905,7 +905,6 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     source.close().unwrap();
 }
 
-
 #[test]
 fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
     let temp = tempdir().unwrap();
@@ -919,16 +918,8 @@ fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
     source.close().unwrap();
 
     let backup_before = std::fs::read(&backup_path).unwrap();
-    assert!(Store::restore_from(
-        temp.path().join("missing.avs"),
-        &restored_path
-    )
-    .is_err());
-    assert!(Store::restore_from(
-        temp.path().join("wrong-extension.txt"),
-        &restored_path
-    )
-    .is_err());
+    assert!(Store::restore_from(temp.path().join("missing.avs"), &restored_path).is_err());
+    assert!(Store::restore_from(temp.path().join("wrong-extension.txt"), &restored_path).is_err());
 
     std::fs::write(&corrupt_path, b"not a SQLite project").unwrap();
     assert!(Store::restore_from(&corrupt_path, &restored_path).is_err());
@@ -943,7 +934,12 @@ fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
     let restore_temps = std::fs::read_dir(temp.path())
         .unwrap()
         .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".restore.tmp"))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".restore.tmp")
+        })
         .count();
     assert_eq!(restore_temps, 0);
 }
