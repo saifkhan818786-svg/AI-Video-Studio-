@@ -45,12 +45,14 @@ was not implemented or tested.
   unsupported path forms are rejected on every host.
 - Initial capability-based SafeFs slice: `SafeProjectMediaRoot` opens the trusted
   project directory once and exposes read-only, handle-relative opens for
-  project-managed media. The pinned `cap-std` 3.4.6 implementation rejects
-  traversal and symlink escapes during resolution; tests cover in-root reads,
-  traversal, directories, and Unix/Windows symlink containment.
+  project-managed media. Tests cover in-root reads, traversal, directories,
+  Unix/Windows symlink containment, and a Unix symlink target ending in a
+  separator. These are targeted regression cases, not proof of universal
+  race-free behaviour on every filesystem.
 - Project-relative availability/relink validation now opens through
   `SafeProjectMediaRoot`; external-absolute paths still use an ambient file
-  open because they intentionally refer outside the project directory.
+  open because they intentionally refer outside the project directory. Tests
+  confirm external regular files are accepted and directories are rejected.
 - BEGIN IMMEDIATE transactions, pre-commit foreign_key_check, rollback on
   validation/SQL errors, and no-op batch rejection without a revision change.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
