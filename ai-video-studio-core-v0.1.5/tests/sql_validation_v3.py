@@ -1,6 +1,6 @@
 """Runs the REVIEW-REVISION migration against Python's bundled SQLite. Evidence = this script's output only."""
 from pathlib import Path
-import sqlite3, json
+import sqlite3, json, time
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
@@ -99,18 +99,18 @@ check("entity JSON duplicate key rejected on INSERT", rejected(lambda: c.execute
 
 # Large sibling sets exercise the bounded, single-pass duplicate-key trigger path.
 large_fields = {f"k{i}": {"v": [i, i + 1]} for i in range(1000)}
-large_started = __import__("time").perf_counter()
+large_started = time.perf_counter()
 ent(c, "large_valid", "asset", extra={"payload": large_fields})
-large_elapsed = __import__("time").perf_counter() - large_started
+large_elapsed = time.perf_counter() - large_started
 check("large 1000-key entity JSON passes duplicate-key validation under 2 seconds",
       large_elapsed < 2.0)
 large_duplicate = ('{"id":"large_duplicate","kind":"asset","payload":{' +
                    ','.join(f'"k{i}":{i}' for i in range(1000)) + ',"k0":0}}')
-large_duplicate_started = __import__("time").perf_counter()
+large_duplicate_started = time.perf_counter()
 large_duplicate_rejected = rejected(lambda: c.execute(
     "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)",
     ("large_duplicate", "asset", None, None, large_duplicate)))
-large_duplicate_elapsed = __import__("time").perf_counter() - large_duplicate_started
+large_duplicate_elapsed = time.perf_counter() - large_duplicate_started
 check("large nested duplicate key is rejected in under 2 seconds",
       large_duplicate_rejected and large_duplicate_elapsed < 2.0)
 check("entity JSON float rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('float_i','asset',NULL,NULL,?)", ('{"id":"float_i","kind":"asset","n":1.5}',))))

@@ -93,6 +93,11 @@ jobs:
           python -c "import sqlite3; print('SQLite', sqlite3.sqlite_version)"
           rustc --version
           cargo --version
+      - name: Python SQL, schema fingerprint, and B2 regression checks
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
       - name: 1. cargo fmt --check
         run: cargo fmt --all -- --check
       - name: 2. cargo clippy
@@ -103,10 +108,5 @@ jobs:
         run: cargo test --locked --all-targets
       - name: 5. cargo build
         run: cargo build --locked --all-targets
-      - name: Python SQL, schema fingerprint, and B2 regression checks
-        run: |
-          python tests/sql_validation_v3.py
-          python tests/schema_fingerprint_reference.py
-          python tests/b2_dry_run_reference.py
 
 # CI is intentionally single-runner and ordered fmt -> clippy -> check -> test -> build.
