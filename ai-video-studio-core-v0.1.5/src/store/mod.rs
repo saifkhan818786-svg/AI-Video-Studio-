@@ -1824,7 +1824,9 @@ mod tests {
 
         let restore_result = Store::restore_from_with_hook(&backup_path, &restored_path, |stage| {
             if stage == BackupRestoreStage::DirectorySync {
-                Err(CoreError::InvalidCommand("injected directory sync failure".into()))
+                Err(CoreError::InvalidCommand(
+                    "injected directory sync failure".into(),
+                ))
             } else {
                 Ok(())
             }
