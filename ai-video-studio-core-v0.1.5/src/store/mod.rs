@@ -350,6 +350,75 @@ impl Store {
         )
     }
 
+    /// Create a consistent SQLite snapshot at a new .avs destination.
+    ///
+    /// The source project remains open and unchanged. The destination is never
+    /// replaced; publication occurs only after the snapshot passes integrity
+    /// and schema validation.
+    pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<PathBuf> {
+        let requested = destination.as_ref();
+        validate_project_extension(requested)?;
+        let requested_parent = requested.parent().unwrap_or_else(|| Path::new("."));
+        let parent = fs::canonicalize(requested_parent)?;
+        let filename = requested
+            .file_name()
+            .ok_or_else(|| CoreError::InvalidCommand("backup path has no file name".into()))?;
+        let destination = parent.join(filename);
+        if destination == self.path || destination.exists() {
+            return Err(CoreError::InvalidCommand(
+                "backup destination must be a new file separate from the open project".into(),
+            ));
+        }
+
+        let mut reserved = None;
+        for attempt in 0..32_u32 {
+            let candidate = parent.join(format!(
+                ".{}.{}.{}.backup.tmp",
+                filename.to_string_lossy(),
+                std::process::id(),
+                attempt
+            ));
+            match OpenOptions::new().write(true).read(true).create_new(true).open(&candidate) {
+                Ok(file) => {
+                    drop(file);
+                    reserved = Some(candidate);
+                    break;
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let temporary = reserved
+            .ok_or_else(|| CoreError::InvalidCommand("could not reserve backup temporary file".into()))?;
+
+        let result = (|| {
+            let temporary_name = temporary
+                .to_str()
+                .ok_or_else(|| CoreError::InvalidCommand("backup path is not valid UTF-8".into()))?;
+            self.connection.execute("VACUUM INTO ?1", [temporary_name])?;
+
+            validate_snapshot(&temporary)?;
+            OpenOptions::new().read(true).write(true).open(&temporary)?.sync_all()?;
+
+            // A same-volume hard link publishes without replacing an existing
+            // destination, including when another process races this operation.
+            fs::hard_link(&temporary, &destination)?;
+            fs::remove_file(&temporary)?;
+
+            #[cfg(unix)]
+            if let Ok(directory) = File::open(&parent) {
+                directory.sync_all()?;
+            }
+
+            Ok(fs::canonicalize(&destination)?)
+        })();
+
+        if temporary.exists() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    }
+
     pub fn close(self) -> Result<()> {
         self.connection.execute(
             "UPDATE project SET clean_shutdown = 1 WHERE singleton_id = 1",
@@ -1391,6 +1460,31 @@ fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> Medi
         }
         Err(_) => MediaAvailability::Inaccessible,
     }
+}
+
+fn validate_snapshot(path: &Path) -> Result<()> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let application_id: i64 =
+        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    if application_id != APPLICATION_ID {
+        return Err(CoreError::WrongApplicationId);
+    }
+    let version: i64 =
+        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(CoreError::UnsupportedSchemaVersion(version));
+    }
+    verify_schema(&connection)?;
+    let quick_check: String =
+        connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    if quick_check != "ok" || foreign_key_violations(&connection)? {
+        return Err(CoreError::CorruptProject);
+    }
+    let _ = read_project_info(&connection)?;
+    Ok(())
 }
 
 fn now_ms() -> Result<i64> {
