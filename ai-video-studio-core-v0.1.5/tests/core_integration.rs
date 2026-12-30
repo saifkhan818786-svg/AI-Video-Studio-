@@ -900,8 +900,12 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     assert!(restored_store.list_entities(None).unwrap().is_empty());
     restored_store.close().unwrap();
 
+    let existing_bytes = std::fs::read(&restored_path).unwrap();
+    let backup_bytes = std::fs::read(&backup).unwrap();
     let existing = Store::restore_from(&backup, &restored_path);
     assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
+    assert_eq!(std::fs::read(&restored_path).unwrap(), existing_bytes);
+    assert_eq!(std::fs::read(&backup).unwrap(), backup_bytes);
     source.close().unwrap();
 }
 
