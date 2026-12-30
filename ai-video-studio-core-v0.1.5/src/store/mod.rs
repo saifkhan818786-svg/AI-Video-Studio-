@@ -1797,12 +1797,18 @@ mod tests {
         let source_path = directory.path().join("source.avs");
         let backup_path = directory.path().join("published-backup.avs");
         let restored_path = directory.path().join("published-restore.avs");
-        let source =
-            Store::create(&source_path, "Published but not durable", test_project_config()).unwrap();
+        let source = Store::create(
+            &source_path,
+            "Published but not durable",
+            test_project_config(),
+        )
+        .unwrap();
 
         let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
             if stage == BackupRestoreStage::DirectorySync {
-                Err(CoreError::InvalidCommand("injected directory sync failure".into()))
+                Err(CoreError::InvalidCommand(
+                    "injected directory sync failure".into(),
+                ))
             } else {
                 Ok(())
             }
