@@ -1446,6 +1446,33 @@ mod tests {
     }
 
     #[test]
+    fn external_absolute_media_accepts_a_regular_file_outside_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let media_path = external.path().join("camera-original.mov");
+        std::fs::write(&media_path, b"video").unwrap();
+
+        let location = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: media_path.to_string_lossy().into_owned(),
+        };
+
+        assert!(resolve_media_location(&project.path().join("project.avs"), &location).is_ok());
+    }
+
+    #[test]
+    fn external_absolute_media_rejects_directories() {
+        let project = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let location = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: external.path().to_string_lossy().into_owned(),
+        };
+
+        assert!(resolve_media_location(&project.path().join("project.avs"), &location).is_err());
+    }
+
+    #[test]
     fn sqlite_autocommit_state_identifies_ambiguous_commit_outcomes() {
         let connection = Connection::open_in_memory().unwrap();
         configure_connection(&connection).unwrap();
