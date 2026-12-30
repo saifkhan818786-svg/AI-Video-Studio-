@@ -1337,9 +1337,7 @@ fn apply_commands(
                 let duration = source_out
                     .checked_sub(source_in)
                     .ok_or(CoreError::InvalidTime)?;
-                let timeline_end = start
-                    .checked_add(duration)
-                    .ok_or(CoreError::InvalidTime)?;
+                let timeline_end = start.checked_add(duration).ok_or(CoreError::InvalidTime)?;
                 if *split_at_ticks <= start || *split_at_ticks >= timeline_end {
                     return Err(CoreError::InvalidTime);
                 }
@@ -1360,9 +1358,7 @@ fn apply_commands(
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
 
-                let track_id = EntityId(
-                    entity.parent_id.clone().ok_or(CoreError::CorruptProject)?,
-                );
+                let track_id = EntityId(entity.parent_id.clone().ok_or(CoreError::CorruptProject)?);
                 let asset_id = entity.source_asset_id.clone().map(EntityId);
                 let second_clip_id = allocate_entity_id(connection)?;
                 remember_before(connection, &mut before, &second_clip_id)?;
