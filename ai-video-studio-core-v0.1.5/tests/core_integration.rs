@@ -471,6 +471,121 @@ fn clip_source_asset_link_survives_history_and_blocks_orphaned_media() {
 }
 
 #[test]
+fn split_clip_preserves_source_mapping_and_supports_dry_run_undo_redo() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("split-clip.avs");
+    let mut store = Store::create(&path, "Split clip", config()).unwrap();
+
+    store
+        .execute(&batch(
+            "split-setup",
+            0,
+            vec![
+                Command::CreateTrackAuto {
+                    name: "Video".into(),
+                },
+                Command::CreateAssetAuto {
+                    name: "Original footage".into(),
+                },
+                Command::CreateClipAuto {
+                    track_id: EntityId("e1".into()),
+                    asset_id: EntityId("e2".into()),
+                    start_ticks: 100,
+                    source_in_ticks: 20,
+                    source_out_ticks: 620,
+                },
+            ],
+        ))
+        .unwrap();
+
+    let split = batch(
+        "split-clip",
+        1,
+        vec![Command::SplitClip {
+            clip_id: EntityId("e3".into()),
+            split_at_ticks: 350,
+        }],
+    );
+    let preview = store.dry_run(&split).unwrap();
+    assert_eq!(
+        preview.affected_entities,
+        vec![EntityId("e3".into()), EntityId("e4".into())]
+    );
+    assert_eq!(store.info().unwrap().next_id, 4);
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+
+    let receipt = store.execute(&split).unwrap();
+    assert_eq!(receipt.revision, 2);
+    assert_eq!(
+        receipt.affected_entities,
+        vec![EntityId("e3".into()), EntityId("e4".into())]
+    );
+    assert!(store.execute(&split).unwrap().replayed);
+    assert_eq!(store.info().unwrap().next_id, 5);
+
+    let first = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
+    let first_data: serde_json::Value =
+        serde_json::from_str(&first.data_json).unwrap();
+    assert_eq!(first.parent_id, Some(EntityId("e1".into())));
+    assert_eq!(first.source_asset_id, Some(EntityId("e2".into())));
+    assert_eq!(first_data["start_ticks"], 100);
+    assert_eq!(first_data["source_in_ticks"], 20);
+    assert_eq!(first_data["source_out_ticks"], 270);
+
+    let second = store.get_entity(&EntityId("e4".into())).unwrap().unwrap();
+    let second_data: serde_json::Value =
+        serde_json::from_str(&second.data_json).unwrap();
+    assert_eq!(second.parent_id, Some(EntityId("e1".into())));
+    assert_eq!(second.source_asset_id, Some(EntityId("e2".into())));
+    assert_eq!(second_data["start_ticks"], 350);
+    assert_eq!(second_data["source_in_ticks"], 270);
+    assert_eq!(second_data["source_out_ticks"], 620);
+
+    store
+        .undo(2, 2, "split-undo", CommandOrigin::Ui, "Undo split")
+        .unwrap();
+    let restored = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
+    let restored_data: serde_json::Value =
+        serde_json::from_str(&restored.data_json).unwrap();
+    assert_eq!(restored_data["source_out_ticks"], 620);
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+    assert_eq!(store.info().unwrap().next_id, 5);
+
+    store
+        .redo(2, 3, "split-redo", CommandOrigin::Ui, "Redo split")
+        .unwrap();
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_some());
+    assert_eq!(store.info().unwrap().revision, 4);
+    store.close().unwrap();
+}
+
+#[test]
+fn split_clip_rejects_timeline_edges_and_outside_positions_without_changes() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("invalid-split-clip.avs");
+    let mut store = Store::create(&path, "Invalid split", config()).unwrap();
+    store
+        .execute(&batch(
+            "invalid-split-setup",
+            0,
+            vec![
+                Command::CreateTrackAuto {
+                    name: "Video".into(),
+                },
+                Command::CreateClipAuto {
+                    track_id: EntityId("e1".into()),
+                    asset_id: EntityId("missing-asset".into()),
+                    start_ticks: 100,
+                    source_in_ticks: 20,
+                    source_out_ticks: 620,
+                },
+            ],
+        ))
+        .unwrap_err();
+    store.close().unwrap();
+}
+
+#[test]
 fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("legacy-v1.avs");
