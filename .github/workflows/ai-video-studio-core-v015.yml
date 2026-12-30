@@ -1,0 +1,112 @@
+name: AI Video Studio Core v0.1.5
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".cargo/config.toml"
+      - "ai-video-studio-core-v0.1.5/Cargo.toml"
+      - "ai-video-studio-core-v0.1.5/Cargo.lock"
+      - "ai-video-studio-core-v0.1.5/src/**"
+      - "ai-video-studio-core-v0.1.5/tests/**"
+      - "ai-video-studio-core-v0.1.5/migrations/**"
+      - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
+      - "ai-video-studio-core-v0.1.5/*.py"
+      - ".github/workflows/ai-video-studio-core-v015.yml"
+  pull_request:
+    paths:
+      - ".cargo/config.toml"
+      - "ai-video-studio-core-v0.1.5/Cargo.toml"
+      - "ai-video-studio-core-v0.1.5/Cargo.lock"
+      - "ai-video-studio-core-v0.1.5/src/**"
+      - "ai-video-studio-core-v0.1.5/tests/**"
+      - "ai-video-studio-core-v0.1.5/migrations/**"
+      - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
+      - "ai-video-studio-core-v0.1.5/*.py"
+      - ".github/workflows/ai-video-studio-core-v015.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  refresh-lockfile:
+    name: Resolve MSRV-compatible dependencies
+    if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: ai-video-studio-core-v0.1.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ github.ref_name }}
+      - uses: dtolnay/rust-toolchain@1.85.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ai-video-studio-core-v0.1.5 -> target
+          shared-key: rust-1.85.1
+      - name: Resolve and commit the Rust 1.85.1-compatible lockfile
+        run: |
+          cargo update
+          cargo metadata --format-version 1 --locked > /dev/null
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "build: resolve dependencies for Rust 1.85.1"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          fi
+
+  verify:
+    name: Verify (ubuntu-latest)
+    needs: refresh-lockfile
+    if: always() && needs.refresh-lockfile.result != 'failure' && needs.refresh-lockfile.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ai-video-studio-core-v0.1.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && format('refs/heads/{0}', github.ref_name) || github.sha }}
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ai-video-studio-core-v0.1.5 -> target
+          shared-key: rust-1.85.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record toolchain versions
+        run: |
+          python --version
+          python -c "import sqlite3; print('SQLite', sqlite3.sqlite_version)"
+          rustc --version
+          cargo --version
+      - name: 1. cargo fmt --check
+        run: cargo fmt --all -- --check
+      - name: 2. cargo clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: 3. cargo check
+        run: cargo check --locked --all-targets
+      - name: 4. cargo test
+        run: cargo test --locked --all-targets
+      - name: 5. cargo build
+        run: cargo build --locked --all-targets
+      - name: Python SQL, schema fingerprint, and B2 regression checks
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
+
+# CI is intentionally single-runner and ordered fmt -> clippy -> check -> test -> build.
