@@ -1691,7 +1691,10 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().contains(suffix))
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        assert!(leftovers.is_empty(), "unexpected temporary files: {leftovers:?}");
+        assert!(
+            leftovers.is_empty(),
+            "unexpected temporary files: {leftovers:?}"
+        );
     }
 
     #[test]
@@ -1705,8 +1708,8 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let source_path = directory.path().join("source.avs");
             let destination = directory.path().join("injected-backup.avs");
-            let source = Store::create(&source_path, "Injected backup", test_project_config())
-                .unwrap();
+            let source =
+                Store::create(&source_path, "Injected backup", test_project_config()).unwrap();
             let before = source.info().unwrap();
 
             let result = source.backup_to_with_hook(&destination, |current| {
@@ -1738,8 +1741,8 @@ mod tests {
             let source_path = directory.path().join("source.avs");
             let backup_path = directory.path().join("source-backup.avs");
             let destination = directory.path().join("injected-restore.avs");
-            let source = Store::create(&source_path, "Injected restore", test_project_config())
-                .unwrap();
+            let source =
+                Store::create(&source_path, "Injected restore", test_project_config()).unwrap();
             source.backup_to(&backup_path).unwrap();
             source.close().unwrap();
             let backup_before = fs::read(&backup_path).unwrap();
