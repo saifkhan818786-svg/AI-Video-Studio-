@@ -904,3 +904,76 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
     source.close().unwrap();
 }
+
+
+#[test]
+fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("valid-backup.avs");
+    let corrupt_path = temp.path().join("corrupt-backup.avs");
+    let restored_path = temp.path().join("must-not-exist.avs");
+
+    let source = Store::create(&source_path, "Restore validation", config()).unwrap();
+    source.backup_to(&backup_path).unwrap();
+    source.close().unwrap();
+
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    assert!(Store::restore_from(
+        temp.path().join("missing.avs"),
+        &restored_path
+    )
+    .is_err());
+    assert!(Store::restore_from(
+        temp.path().join("wrong-extension.txt"),
+        &restored_path
+    )
+    .is_err());
+
+    std::fs::write(&corrupt_path, b"not a SQLite project").unwrap();
+    assert!(Store::restore_from(&corrupt_path, &restored_path).is_err());
+    assert!(!restored_path.exists());
+
+    let invalid_destination = temp.path().join("restored.txt");
+    assert!(Store::restore_from(&backup_path, &invalid_destination).is_err());
+    assert!(!invalid_destination.exists());
+
+    // Failed restore attempts must not modify the known-good backup.
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    let restore_temps = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".restore.tmp"))
+        .count();
+    assert_eq!(restore_temps, 0);
+}
+
+#[test]
+fn backup_restore_rejects_wrong_application_id_without_publishing() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let invalid_backup_path = temp.path().join("wrong-app.avs");
+    let destination = temp.path().join("restored.avs");
+
+    Store::create(&source_path, "Restore app id", config())
+        .unwrap()
+        .close()
+        .unwrap();
+    std::fs::copy(&source_path, &invalid_backup_path).unwrap();
+    Connection::open(&invalid_backup_path)
+        .unwrap()
+        .execute_batch("PRAGMA application_id=7")
+        .unwrap();
+
+    assert!(matches!(
+        Store::restore_from(&invalid_backup_path, &destination),
+        Err(CoreError::WrongApplicationId)
+    ));
+    assert!(!destination.exists());
+    let restore_temps = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".restore.tmp"))
+        .count();
+    assert_eq!(restore_temps, 0);
+}
