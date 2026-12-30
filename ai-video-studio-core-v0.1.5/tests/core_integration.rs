@@ -981,7 +981,10 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
             name.ends_with(".restore.tmp") || name.ends_with(".restore.tmp.lock")
         })
         .count();
-    assert_eq!(restore_sidecars, 0, "restore temporary files and lock sidecars must be cleaned");
+    assert_eq!(
+        restore_sidecars, 0,
+        "restore temporary files and lock sidecars must be cleaned"
+    );
 
     let mut restored_store = Store::open(&restored).unwrap();
     let restored_info = restored_store.info().unwrap();
