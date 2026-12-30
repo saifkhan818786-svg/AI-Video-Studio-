@@ -1052,9 +1052,7 @@ fn backup_restore_resolves_symlinked_destination_parents_before_no_clobber_check
     let source = Store::create(&source_path, "Symlink parent checks", config()).unwrap();
     let source_before = std::fs::read(&source_path).unwrap();
 
-    assert!(source
-        .backup_to(alias_parent.join("source.avs"))
-        .is_err());
+    assert!(source.backup_to(alias_parent.join("source.avs")).is_err());
     assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
 
     source.backup_to(&backup_path).unwrap();

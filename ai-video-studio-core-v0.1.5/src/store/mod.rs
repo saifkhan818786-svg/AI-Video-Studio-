@@ -1769,8 +1769,7 @@ mod tests {
         let source_path = directory.path().join("source.avs");
         let backup_path = directory.path().join("backup.avs");
         let backup_race_bytes = b"racing backup destination".to_vec();
-        let source =
-            Store::create(&source_path, "No-clobber race", test_project_config()).unwrap();
+        let source = Store::create(&source_path, "No-clobber race", test_project_config()).unwrap();
 
         let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
             if stage == BackupRestoreStage::Publish {
@@ -1789,13 +1788,12 @@ mod tests {
         let restore_path = directory.path().join("restored-race.avs");
         let restore_race_bytes = b"racing restore destination".to_vec();
         let backup_before = fs::read(&backup_path).unwrap();
-        let restore_result =
-            Store::restore_from_with_hook(&backup_path, &restore_path, |stage| {
-                if stage == BackupRestoreStage::Publish {
-                    fs::write(&restore_path, &restore_race_bytes)?;
-                }
-                Ok(())
-            });
+        let restore_result = Store::restore_from_with_hook(&backup_path, &restore_path, |stage| {
+            if stage == BackupRestoreStage::Publish {
+                fs::write(&restore_path, &restore_race_bytes)?;
+            }
+            Ok(())
+        });
         assert!(restore_result.is_err());
         assert_eq!(fs::read(&restore_path).unwrap(), restore_race_bytes);
         assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
