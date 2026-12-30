@@ -44,6 +44,21 @@ struct Change {
     after: Option<EntityRecord>,
 }
 
+/// Metadata describing the exact SQLite snapshot published by `Store::backup_to`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupReceipt {
+    /// Canonical path to the published .avs backup.
+    pub path: PathBuf,
+    /// Stable identity of the source project captured in the snapshot.
+    pub project_id: String,
+    /// Project revision captured by the snapshot.
+    pub captured_revision: i64,
+    /// Database schema version captured by the snapshot.
+    pub schema_version: i64,
+    /// Published SQLite database size in bytes.
+    pub byte_length: u64,
+}
+
 pub struct Store {
     connection: Connection,
     path: PathBuf,
@@ -355,7 +370,8 @@ impl Store {
     /// The source project remains open and unchanged. The destination is never
     /// replaced; publication occurs only after the snapshot passes integrity
     /// and schema validation.
-    pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<PathBuf> {
+    pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<BackupReceipt> {
+        let project_info = self.info()?;
         let requested = destination.as_ref();
         validate_project_extension(requested)?;
         let requested_parent = requested.parent().unwrap_or_else(|| Path::new("."));
@@ -405,6 +421,7 @@ impl Store {
                 .execute("VACUUM INTO ?1", [temporary_name])?;
 
             validate_snapshot(&temporary)?;
+            let byte_length = fs::metadata(&temporary)?.len();
             OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -421,7 +438,13 @@ impl Store {
                 directory.sync_all()?;
             }
 
-            Ok(fs::canonicalize(&destination)?)
+            Ok(BackupReceipt {
+                path: fs::canonicalize(&destination)?,
+                project_id: project_info.project_id.clone(),
+                captured_revision: project_info.revision,
+                schema_version: SCHEMA_VERSION,
+                byte_length,
+            })
         })();
 
         if temporary.exists() {

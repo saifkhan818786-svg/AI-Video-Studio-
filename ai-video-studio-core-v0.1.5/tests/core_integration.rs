@@ -876,9 +876,13 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     let source_entities = source.list_entities(None).unwrap();
 
     let backup = source.backup_to(&backup_path).unwrap();
-    assert_eq!(backup, std::fs::canonicalize(&backup_path).unwrap());
+    assert_eq!(backup.path, std::fs::canonicalize(&backup_path).unwrap());
+    assert_eq!(backup.project_id, source_info.project_id);
+    assert_eq!(backup.captured_revision, source_info.revision);
+    assert_eq!(backup.schema_version, 2);
+    assert_eq!(backup.byte_length, std::fs::metadata(&backup_path).unwrap().len());
 
-    let restored = Store::restore_from(&backup, &restored_path).unwrap();
+    let restored = Store::restore_from(&backup.path, &restored_path).unwrap();
     assert_eq!(restored, std::fs::canonicalize(&restored_path).unwrap());
 
     let mut restored_store = Store::open(&restored).unwrap();
@@ -901,8 +905,8 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
     restored_store.close().unwrap();
 
     let existing_bytes = std::fs::read(&restored_path).unwrap();
-    let backup_bytes = std::fs::read(&backup).unwrap();
-    let existing = Store::restore_from(&backup, &restored_path);
+    let backup_bytes = std::fs::read(&backup.path).unwrap();
+    let existing = Store::restore_from(&backup.path, &restored_path);
     assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
     assert_eq!(std::fs::read(&restored_path).unwrap(), existing_bytes);
     assert_eq!(std::fs::read(&backup).unwrap(), backup_bytes);
