@@ -156,4 +156,34 @@ mod tests {
         file.read_to_end(&mut contents).unwrap();
         assert_eq!(contents, b"inside");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_nested_symlink_escape_outside_project_root() {
+        use std::os::unix::fs::symlink;
+
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(project.path().join("Media")).unwrap();
+        std::fs::write(outside.path().join("secret.mov"), b"outside").unwrap();
+        symlink(outside.path(), project.path().join("Media/External")).unwrap();
+
+        let root = SafeProjectMediaRoot::open(project.path()).unwrap();
+        assert!(root.open_read("Media/External/secret.mov").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_nested_windows_directory_symlink_escape_outside_project_root() {
+        use std::os::windows::fs::symlink_dir;
+
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir(project.path().join("Media")).unwrap();
+        std::fs::write(outside.path().join("secret.mov"), b"outside").unwrap();
+        symlink_dir(outside.path(), project.path().join("Media/External")).unwrap();
+
+        let root = SafeProjectMediaRoot::open(project.path()).unwrap();
+        assert!(root.open_read("Media/External/secret.mov").is_err());
+    }
 }
