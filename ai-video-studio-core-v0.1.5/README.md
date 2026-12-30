@@ -47,7 +47,7 @@ was not implemented or tested.
   project directory once and exposes read-only, handle-relative opens for
   project-managed media. The pinned `cap-std` 3.4.6 implementation rejects
   traversal and symlink escapes during resolution; tests cover in-root reads,
-  traversal, directories, and Unix symlink escapes.
+  traversal, directories, and Unix/Windows symlink containment.
 - Project-relative availability/relink validation now opens through
   `SafeProjectMediaRoot`; external-absolute paths still use an ambient file
   open because they intentionally refer outside the project directory.
