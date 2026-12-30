@@ -585,6 +585,90 @@ fn create_open_edit_noop_idempotency_undo_and_redo() {
 }
 
 #[test]
+fn no_op_batches_rollback_metadata_and_leave_transaction_ids_available() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("no-op-project.avs");
+    let mut store = Store::create(&path, "No-op integrity", config()).unwrap();
+
+    // The batch creates e1 and then deletes it. Its entity snapshot is unchanged,
+    // so the entire transaction, including next_id, must roll back.
+    let net_zero = batch(
+        "noop-reusable",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Transient".into(),
+            },
+            Command::DeleteEntity {
+                entity_id: EntityId("e1".into()),
+            },
+        ],
+    );
+    assert!(matches!(
+        store.execute(&net_zero),
+        Err(CoreError::NothingChanged)
+    ));
+    assert_eq!(store.info().unwrap().revision, 0);
+    assert_eq!(store.info().unwrap().next_id, 1);
+
+    let connection = Connection::open(&path).unwrap();
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM journal", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM entities", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(connection);
+
+    let dry_run = batch(
+        "noop-preview",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Preview only".into(),
+            },
+            Command::DeleteEntity {
+                entity_id: EntityId("e1".into()),
+            },
+        ],
+    );
+    assert!(matches!(
+        store.dry_run(&dry_run),
+        Err(CoreError::NothingChanged)
+    ));
+    assert_eq!(store.info().unwrap().revision, 0);
+    assert_eq!(store.info().unwrap().next_id, 1);
+
+    // A failed no-op must not reserve its transaction ID or consume the allocator.
+    let committed = store
+        .execute(&batch(
+            "noop-reusable",
+            0,
+            vec![Command::CreateTrackAuto {
+                name: "Persistent".into(),
+            }],
+        ))
+        .unwrap();
+    assert_eq!(committed.revision, 1);
+    assert_eq!(committed.affected_entities, vec![EntityId("e1".into())]);
+    assert_eq!(
+        store
+            .get_entity(&EntityId("e1".into()))
+            .unwrap()
+            .unwrap()
+            .id,
+        EntityId("e1".into())
+    );
+    store.close().unwrap();
+}
+
+#[test]
 fn b2_deferred_foreign_key_dry_run_and_commit_verdicts_match() {
     let migration = include_str!("../migrations/0001_init.sql");
     let db = Connection::open_in_memory().unwrap();
