@@ -50,10 +50,10 @@ coordination guarantee.
 
 ## Remaining requirements (not complete)
 
-1. Add deterministic failure injection for snapshot, validation, sync, and
-   publication stages. Existing tests cover corrupt inputs, invalid paths,
-   wrong application IDs, destination no-clobber behaviour, and temporary-file
-   cleanup on selected failures, but do not simulate every I/O failure stage.
+1. Broaden failure-injection coverage beyond the deterministic stage hooks
+   (which now cover snapshot/copy, validation, normal-open validation, sync,
+   and publication boundaries) to include real filesystem errors such as
+   permission denial and disk-full where CI can reproduce them.
 2. Expand automated platform coverage for Windows and macOS, including
    destination races, path aliases, symlinked parents, and cleanup after
    interruption. The currently active root workflow is Linux-only.
@@ -84,8 +84,9 @@ coordination guarantee.
   changing existing bytes.
 - Reject corrupt databases and wrong application IDs without publication.
 - Prove no-clobber behaviour when the destination exists or races into existence.
-- Inject failures at snapshot, validation, sync, and publication boundaries and
-  assert source integrity plus temporary-file cleanup where possible.
+- Inject failures at backup snapshot, restore copy, validation, normal-open
+  validation, sync, and publication boundaries; assert source/backup integrity,
+  no published destination, and temporary-file cleanup.
 - Validate the temporary restore through the normal Store-open path before
   publication and verify temporary lock-sidecar cleanup.
 - Run and inspect Windows, macOS, and Linux CI evidence for the supported

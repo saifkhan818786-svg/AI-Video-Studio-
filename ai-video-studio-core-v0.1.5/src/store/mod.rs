@@ -59,6 +59,16 @@ pub struct BackupReceipt {
     pub byte_length: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackupRestoreStage {
+    Snapshot,
+    Copy,
+    Validation,
+    OpenValidation,
+    Sync,
+    Publish,
+}
+
 pub struct Store {
     connection: Connection,
     path: PathBuf,
@@ -371,6 +381,17 @@ impl Store {
     /// replaced; publication occurs only after the snapshot passes integrity
     /// and schema validation.
     pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<BackupReceipt> {
+        self.backup_to_with_hook(destination, |_| Ok(()))
+    }
+
+    fn backup_to_with_hook<F>(
+        &self,
+        destination: impl AsRef<Path>,
+        mut before_stage: F,
+    ) -> Result<BackupReceipt>
+    where
+        F: FnMut(BackupRestoreStage) -> Result<()>,
+    {
         let project_info = self.info()?;
         let requested = destination.as_ref();
         validate_project_extension(requested)?;
@@ -414,14 +435,17 @@ impl Store {
         })?;
 
         let result = (|| {
+            before_stage(BackupRestoreStage::Snapshot)?;
             let temporary_name = temporary.to_str().ok_or_else(|| {
                 CoreError::InvalidCommand("backup path is not valid UTF-8".into())
             })?;
             self.connection
                 .execute("VACUUM INTO ?1", [temporary_name])?;
 
+            before_stage(BackupRestoreStage::Validation)?;
             validate_snapshot(&temporary)?;
             let byte_length = fs::metadata(&temporary)?.len();
+            before_stage(BackupRestoreStage::Sync)?;
             OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -430,6 +454,7 @@ impl Store {
 
             // A same-volume hard link publishes without replacing an existing
             // destination, including when another process races this operation.
+            before_stage(BackupRestoreStage::Publish)?;
             fs::hard_link(&temporary, &destination)?;
             fs::remove_file(&temporary)?;
 
@@ -461,6 +486,17 @@ impl Store {
         backup: impl AsRef<Path>,
         destination: impl AsRef<Path>,
     ) -> Result<PathBuf> {
+        Self::restore_from_with_hook(backup, destination, |_| Ok(()))
+    }
+
+    fn restore_from_with_hook<F>(
+        backup: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        mut before_stage: F,
+    ) -> Result<PathBuf>
+    where
+        F: FnMut(BackupRestoreStage) -> Result<()>,
+    {
         let backup_requested = backup.as_ref();
         validate_project_extension(backup_requested)?;
         let backup_path = fs::canonicalize(backup_requested)?;
@@ -513,12 +549,15 @@ impl Store {
         })?;
 
         let result = (|| {
+            before_stage(BackupRestoreStage::Copy)?;
             fs::copy(&backup_path, &temporary)?;
+            before_stage(BackupRestoreStage::Validation)?;
             validate_snapshot(&temporary)?;
 
             // Exercise the normal writable Store-open path before publication:
             // this verifies connection PRAGMAs, schema, project metadata, and
             // the exclusive project lock against the copied database.
+            before_stage(BackupRestoreStage::OpenValidation)?;
             let mut lock_acquired = false;
             let open_validation = (|| {
                 let lock_file = acquire_project_lock(&temporary)?;
@@ -533,6 +572,7 @@ impl Store {
             }
             open_validation?;
 
+            before_stage(BackupRestoreStage::Sync)?;
             OpenOptions::new()
                 .read(true)
                 .write(true)
@@ -541,6 +581,7 @@ impl Store {
 
             // Hard-link publication is atomic and fails if the destination races
             // into existence; it never replaces an existing project.
+            before_stage(BackupRestoreStage::Publish)?;
             fs::hard_link(&temporary, &destination)?;
             fs::remove_file(&temporary)?;
 
@@ -1634,6 +1675,90 @@ fn now_ms() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_project_config() -> ProjectConfig {
+        ProjectConfig {
+            fps_num: 24,
+            fps_den: 1,
+            sample_rate: 48_000,
+        }
+    }
+
+    fn assert_no_temp_files(directory: &Path, suffix: &str) {
+        let leftovers = fs::read_dir(directory)
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(suffix))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert!(leftovers.is_empty(), "unexpected temporary files: {leftovers:?}");
+    }
+
+    #[test]
+    fn backup_failure_injection_cleans_temporary_files_and_preserves_source() {
+        for stage in [
+            BackupRestoreStage::Snapshot,
+            BackupRestoreStage::Validation,
+            BackupRestoreStage::Sync,
+            BackupRestoreStage::Publish,
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let source_path = directory.path().join("source.avs");
+            let destination = directory.path().join("injected-backup.avs");
+            let source = Store::create(&source_path, "Injected backup", test_project_config())
+                .unwrap();
+            let before = source.info().unwrap();
+
+            let result = source.backup_to_with_hook(&destination, |current| {
+                if current == stage {
+                    Err(CoreError::InvalidCommand("injected backup failure".into()))
+                } else {
+                    Ok(())
+                }
+            });
+
+            assert!(result.is_err(), "stage {stage:?} should fail");
+            assert!(!destination.exists(), "stage {stage:?} published a backup");
+            assert_eq!(source.info().unwrap(), before);
+            assert_no_temp_files(directory.path(), ".backup.tmp");
+            source.close().unwrap();
+        }
+    }
+
+    #[test]
+    fn restore_failure_injection_cleans_temporary_files_and_preserves_backup() {
+        for stage in [
+            BackupRestoreStage::Copy,
+            BackupRestoreStage::Validation,
+            BackupRestoreStage::OpenValidation,
+            BackupRestoreStage::Sync,
+            BackupRestoreStage::Publish,
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let source_path = directory.path().join("source.avs");
+            let backup_path = directory.path().join("source-backup.avs");
+            let destination = directory.path().join("injected-restore.avs");
+            let source = Store::create(&source_path, "Injected restore", test_project_config())
+                .unwrap();
+            source.backup_to(&backup_path).unwrap();
+            source.close().unwrap();
+            let backup_before = fs::read(&backup_path).unwrap();
+
+            let result = Store::restore_from_with_hook(&backup_path, &destination, |current| {
+                if current == stage {
+                    Err(CoreError::InvalidCommand("injected restore failure".into()))
+                } else {
+                    Ok(())
+                }
+            });
+
+            assert!(result.is_err(), "stage {stage:?} should fail");
+            assert!(!destination.exists(), "stage {stage:?} published a restore");
+            assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+            assert_no_temp_files(directory.path(), ".restore.tmp");
+            assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+        }
+    }
 
     #[test]
     fn media_locator_validation_uses_portable_path_rules() {
