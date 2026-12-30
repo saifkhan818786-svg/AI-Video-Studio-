@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use thiserror::Error;
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -46,6 +47,8 @@ pub enum CoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("JSON operation failed: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("file was published at {path}, but directory durability could not be confirmed: {reason}")]
+    PublishedButNotDurable { path: PathBuf, reason: String },
     #[error("I/O operation failed: {0}")]
     Io(#[from] std::io::Error),
 }
