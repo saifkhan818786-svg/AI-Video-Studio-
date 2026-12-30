@@ -67,6 +67,7 @@ enum BackupRestoreStage {
     OpenValidation,
     Sync,
     Publish,
+    DirectorySync,
 }
 
 pub struct Store {
@@ -459,12 +460,18 @@ impl Store {
             fs::remove_file(&temporary)?;
 
             #[cfg(unix)]
-            if let Ok(directory) = File::open(&parent) {
-                directory.sync_all()?;
+            {
+                before_stage(BackupRestoreStage::DirectorySync).map_err(|error| {
+                    CoreError::PublishedButNotDurable {
+                        path: destination.clone(),
+                        reason: error.to_string(),
+                    }
+                })?;
+                sync_published_parent(&parent, &destination)?;
             }
 
             Ok(BackupReceipt {
-                path: fs::canonicalize(&destination)?,
+                path: destination.clone(),
                 project_id: project_info.project_id.clone(),
                 captured_revision: project_info.revision,
                 schema_version: SCHEMA_VERSION,
@@ -586,11 +593,17 @@ impl Store {
             fs::remove_file(&temporary)?;
 
             #[cfg(unix)]
-            if let Ok(directory) = File::open(&parent) {
-                directory.sync_all()?;
+            {
+                before_stage(BackupRestoreStage::DirectorySync).map_err(|error| {
+                    CoreError::PublishedButNotDurable {
+                        path: destination.clone(),
+                        reason: error.to_string(),
+                    }
+                })?;
+                sync_published_parent(&parent, &destination)?;
             }
 
-            Ok(fs::canonicalize(&destination)?)
+            Ok(destination.clone())
         })();
 
         if temporary.exists() {
@@ -806,6 +819,20 @@ fn configure_connection(connection: &Connection) -> Result<()> {
         return Err(CoreError::CorruptProject);
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn sync_published_parent(parent: &Path, destination: &Path) -> Result<()> {
+    let directory = File::open(parent).map_err(|error| CoreError::PublishedButNotDurable {
+        path: destination.to_path_buf(),
+        reason: error.to_string(),
+    })?;
+    directory
+        .sync_all()
+        .map_err(|error| CoreError::PublishedButNotDurable {
+            path: destination.to_path_buf(),
+            reason: error.to_string(),
+        })
 }
 
 fn acquire_project_lock(project_path: &Path) -> Result<File> {
@@ -1761,6 +1788,51 @@ mod tests {
             assert_no_temp_files(directory.path(), ".restore.tmp");
             assert_no_temp_files(directory.path(), ".restore.tmp.lock");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_restore_report_published_file_when_directory_sync_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("published-backup.avs");
+        let restored_path = directory.path().join("published-restore.avs");
+        let source =
+            Store::create(&source_path, "Published but not durable", test_project_config()).unwrap();
+
+        let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
+            if stage == BackupRestoreStage::DirectorySync {
+                Err(CoreError::InvalidCommand("injected directory sync failure".into()))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(matches!(
+            backup_result,
+            Err(CoreError::PublishedButNotDurable { ref path, .. }) if path == &backup_path
+        ));
+        assert!(backup_path.is_file());
+        let backup_store = Store::open(&backup_path).unwrap();
+        backup_store.close().unwrap();
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        let restore_result = Store::restore_from_with_hook(&backup_path, &restored_path, |stage| {
+            if stage == BackupRestoreStage::DirectorySync {
+                Err(CoreError::InvalidCommand("injected directory sync failure".into()))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(matches!(
+            restore_result,
+            Err(CoreError::PublishedButNotDurable { ref path, .. }) if path == &restored_path
+        ));
+        assert!(restored_path.is_file());
+        let restored_store = Store::open(&restored_path).unwrap();
+        restored_store.close().unwrap();
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+        source.close().unwrap();
     }
 
     #[test]
