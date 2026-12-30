@@ -1764,6 +1764,46 @@ mod tests {
     }
 
     #[test]
+    fn backup_and_restore_publication_never_clobber_racing_destinations() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("backup.avs");
+        let backup_race_bytes = b"racing backup destination".to_vec();
+        let source =
+            Store::create(&source_path, "No-clobber race", test_project_config()).unwrap();
+
+        let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
+            if stage == BackupRestoreStage::Publish {
+                fs::write(&backup_path, &backup_race_bytes)?;
+            }
+            Ok(())
+        });
+        assert!(backup_result.is_err());
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_race_bytes);
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        fs::remove_file(&backup_path).unwrap();
+        source.backup_to(&backup_path).unwrap();
+        source.close().unwrap();
+
+        let restore_path = directory.path().join("restored-race.avs");
+        let restore_race_bytes = b"racing restore destination".to_vec();
+        let backup_before = fs::read(&backup_path).unwrap();
+        let restore_result =
+            Store::restore_from_with_hook(&backup_path, &restore_path, |stage| {
+                if stage == BackupRestoreStage::Publish {
+                    fs::write(&restore_path, &restore_race_bytes)?;
+                }
+                Ok(())
+            });
+        assert!(restore_result.is_err());
+        assert_eq!(fs::read(&restore_path).unwrap(), restore_race_bytes);
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+    }
+
+    #[test]
     fn media_locator_validation_uses_portable_path_rules() {
         let relative = MediaLocation {
             kind: MediaLocationKind::ProjectRelative,

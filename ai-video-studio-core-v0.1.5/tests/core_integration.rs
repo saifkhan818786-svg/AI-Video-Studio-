@@ -1015,6 +1015,56 @@ fn backup_restore_preserves_project_identity_entities_and_undo_history() {
 }
 
 #[test]
+fn backup_restore_rejects_parent_path_aliases_without_changing_files() {
+    let temp = tempdir().unwrap();
+    let nested = temp.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("backup.avs");
+
+    let source = Store::create(&source_path, "Path alias checks", config()).unwrap();
+    let source_before = std::fs::read(&source_path).unwrap();
+    let source_alias = nested.join("..").join("source.avs");
+    assert!(source.backup_to(&source_alias).is_err());
+    assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
+
+    source.backup_to(&backup_path).unwrap();
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    let backup_alias = nested.join("..").join("backup.avs");
+    assert!(Store::restore_from(&backup_path, &backup_alias).is_err());
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    source.close().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn backup_restore_resolves_symlinked_destination_parents_before_no_clobber_checks() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempdir().unwrap();
+    let real_parent = temp.path().join("real");
+    let alias_parent = temp.path().join("alias");
+    std::fs::create_dir(&real_parent).unwrap();
+    symlink(&real_parent, &alias_parent).unwrap();
+
+    let source_path = real_parent.join("source.avs");
+    let backup_path = real_parent.join("backup.avs");
+    let source = Store::create(&source_path, "Symlink parent checks", config()).unwrap();
+    let source_before = std::fs::read(&source_path).unwrap();
+
+    assert!(source
+        .backup_to(alias_parent.join("source.avs"))
+        .is_err());
+    assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
+
+    source.backup_to(&backup_path).unwrap();
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    assert!(Store::restore_from(&backup_path, alias_parent.join("backup.avs")).is_err());
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    source.close().unwrap();
+}
+
+#[test]
 fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
     let temp = tempdir().unwrap();
     let source_path = temp.path().join("source.avs");
