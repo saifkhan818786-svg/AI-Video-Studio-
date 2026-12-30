@@ -7,6 +7,8 @@ on:
       - ".cargo/config.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.lock"
+      - "ai-video-studio-core-v0.1.5/README.md"
+      - "ai-video-studio-core-v0.1.5/BACKUP_RESTORE_CONTRACT.md"
       - "ai-video-studio-core-v0.1.5/src/**"
       - "ai-video-studio-core-v0.1.5/tests/**"
       - "ai-video-studio-core-v0.1.5/migrations/**"
@@ -18,6 +20,8 @@ on:
       - ".cargo/config.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.lock"
+      - "ai-video-studio-core-v0.1.5/README.md"
+      - "ai-video-studio-core-v0.1.5/BACKUP_RESTORE_CONTRACT.md"
       - "ai-video-studio-core-v0.1.5/src/**"
       - "ai-video-studio-core-v0.1.5/tests/**"
       - "ai-video-studio-core-v0.1.5/migrations/**"
@@ -109,4 +113,4 @@ jobs:
       - name: 5. cargo build
         run: cargo build --locked --all-targets
 
-# CI is intentionally single-runner and ordered fmt -> clippy -> check -> test -> build.
+# CI is intentionally Linux-only and ordered fmt -> clippy -> check -> test -> build.
