@@ -969,7 +969,12 @@ fn backup_restore_rejects_wrong_application_id_without_publishing() {
     let restore_temps = std::fs::read_dir(temp.path())
         .unwrap()
         .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".restore.tmp"))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".restore.tmp")
+        })
         .count();
     assert_eq!(restore_temps, 0);
 }
