@@ -1805,6 +1805,9 @@ mod tests {
         )
         .unwrap();
 
+        let expected_backup_path = fs::canonicalize(directory.path())
+            .unwrap()
+            .join("published-backup.avs");
         let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
             if stage == BackupRestoreStage::DirectorySync {
                 Err(CoreError::InvalidCommand(
@@ -1814,15 +1817,22 @@ mod tests {
                 Ok(())
             }
         });
-        assert!(matches!(
-            backup_result,
-            Err(CoreError::PublishedButNotDurable { ref path, .. }) if path == &backup_path
-        ));
+        assert!(
+            matches!(
+                backup_result,
+                Err(CoreError::PublishedButNotDurable { ref path, .. })
+                    if path == &expected_backup_path
+            ),
+            "unexpected backup result: {backup_result:?}"
+        );
         assert!(backup_path.is_file());
         let backup_store = Store::open(&backup_path).unwrap();
         backup_store.close().unwrap();
         assert_no_temp_files(directory.path(), ".backup.tmp");
 
+        let expected_restored_path = fs::canonicalize(directory.path())
+            .unwrap()
+            .join("published-restore.avs");
         let restore_result = Store::restore_from_with_hook(&backup_path, &restored_path, |stage| {
             if stage == BackupRestoreStage::DirectorySync {
                 Err(CoreError::InvalidCommand(
@@ -1832,10 +1842,14 @@ mod tests {
                 Ok(())
             }
         });
-        assert!(matches!(
-            restore_result,
-            Err(CoreError::PublishedButNotDurable { ref path, .. }) if path == &restored_path
-        ));
+        assert!(
+            matches!(
+                restore_result,
+                Err(CoreError::PublishedButNotDurable { ref path, .. })
+                    if path == &expected_restored_path
+            ),
+            "unexpected restore result: {restore_result:?}"
+        );
         assert!(restored_path.is_file());
         let restored_store = Store::open(&restored_path).unwrap();
         restored_store.close().unwrap();
