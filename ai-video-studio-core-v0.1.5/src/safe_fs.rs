@@ -91,6 +91,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn rejects_symlink_target_with_trailing_separator_escape() {
+        use std::os::unix::fs::symlink;
+
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret.mov"), b"outside").unwrap();
+
+        // The target itself ends in '/', even though the caller's path does not.
+        // This guards against symlink resolvers that accidentally follow such targets.
+        let target = format!("../{}/", outside.path().file_name().unwrap().to_string_lossy());
+        symlink(target, project.path().join("escape")).unwrap();
+
+        let root = SafeProjectMediaRoot::open(project.path()).unwrap();
+        assert!(root.open_read("escape/secret.mov").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn permits_symlink_that_resolves_inside_project_root() {
         use std::os::unix::fs::symlink;
 
