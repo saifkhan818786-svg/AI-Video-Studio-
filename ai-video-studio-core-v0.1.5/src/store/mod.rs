@@ -378,7 +378,12 @@ impl Store {
                 std::process::id(),
                 attempt
             ));
-            match OpenOptions::new().write(true).read(true).create_new(true).open(&candidate) {
+            match OpenOptions::new()
+                .write(true)
+                .read(true)
+                .create_new(true)
+                .open(&candidate)
+            {
                 Ok(file) => {
                     drop(file);
                     reserved = Some(candidate);
@@ -388,17 +393,23 @@ impl Store {
                 Err(error) => return Err(error.into()),
             }
         }
-        let temporary = reserved
-            .ok_or_else(|| CoreError::InvalidCommand("could not reserve backup temporary file".into()))?;
+        let temporary = reserved.ok_or_else(|| {
+            CoreError::InvalidCommand("could not reserve backup temporary file".into())
+        })?;
 
         let result = (|| {
-            let temporary_name = temporary
-                .to_str()
-                .ok_or_else(|| CoreError::InvalidCommand("backup path is not valid UTF-8".into()))?;
-            self.connection.execute("VACUUM INTO ?1", [temporary_name])?;
+            let temporary_name = temporary.to_str().ok_or_else(|| {
+                CoreError::InvalidCommand("backup path is not valid UTF-8".into())
+            })?;
+            self.connection
+                .execute("VACUUM INTO ?1", [temporary_name])?;
 
             validate_snapshot(&temporary)?;
-            OpenOptions::new().read(true).write(true).open(&temporary)?.sync_all()?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
 
             // A same-volume hard link publishes without replacing an existing
             // destination, including when another process races this operation.
@@ -1472,14 +1483,12 @@ fn validate_snapshot(path: &Path) -> Result<()> {
     if application_id != APPLICATION_ID {
         return Err(CoreError::WrongApplicationId);
     }
-    let version: i64 =
-        connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version != SCHEMA_VERSION {
         return Err(CoreError::UnsupportedSchemaVersion(version));
     }
     verify_schema(&connection)?;
-    let quick_check: String =
-        connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    let quick_check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     if quick_check != "ok" || foreign_key_violations(&connection)? {
         return Err(CoreError::CorruptProject);
     }
