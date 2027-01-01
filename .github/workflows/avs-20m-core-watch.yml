@@ -1,0 +1,82 @@
+name: AVS 20-minute Core Watch
+
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avs-20m-core-watch
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Core verification (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout active core implementation
+        uses: actions/checkout@v4
+        with:
+          ref: feature/project-backup-restore-runtime
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Rust 1.85.1
+        uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Record tool versions
+        working-directory: ai-video-studio-core-v0.1.5
+        run: |
+          python --version
+          python -c "import sqlite3; print('SQLite', sqlite3.sqlite_version)"
+          rustc --version
+          cargo --version
+
+      - name: Python SQL, schema fingerprint, and B2 regression checks
+        working-directory: ai-video-studio-core-v0.1.5
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
+
+      - name: Rust formatting
+        working-directory: ai-video-studio-core-v0.1.5
+        run: cargo fmt --all -- --check
+
+      - name: Rust Clippy
+        working-directory: ai-video-studio-core-v0.1.5
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Rust check
+        working-directory: ai-video-studio-core-v0.1.5
+        run: cargo check --locked --all-targets
+
+      - name: Rust tests
+        working-directory: ai-video-studio-core-v0.1.5
+        run: cargo test --locked --all-targets
+
+      - name: Rust build
+        working-directory: ai-video-studio-core-v0.1.5
+        run: cargo build --locked --all-targets
+
+      - name: Write run summary
+        if: always()
+        run: |
+          {
+            echo "## AI Video Studio — 20-minute core watch"
+            echo ""
+            echo "- Source branch: `feature/project-backup-restore-runtime`"
+            echo "- Trigger: ${{ github.event_name }}"
+            echo "- Result: **${{ job.status }}**"
+            echo ""
+            echo "A successful run means Python reference checks and Rust fmt, clippy, check, test, and build passed on Ubuntu. Windows/macOS remain covered by the cross-platform PR workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
