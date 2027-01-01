@@ -1,0 +1,38 @@
+name: AI Video Studio UI Shell
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - ".github/workflows/ui-shell.yml"
+  push:
+    branches:
+      - "feature/v1-runnable-ui-shell"
+    paths:
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - ".github/workflows/ui-shell.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm install
+      - run: npm run build
