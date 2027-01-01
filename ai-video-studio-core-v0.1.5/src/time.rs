@@ -101,8 +101,7 @@ pub fn ratio_seconds_to_ticks(num: i128, den: i128) -> Result<Ticks, TimeError> 
     let base = whole
         .checked_mul(scale as u128)
         .ok_or(TimeError::ExceedsProjectLimit)?;
-    let (fractional_ticks, remainder) =
-        mul_div_rem_small(fractional, scale, denominator);
+    let (fractional_ticks, remainder) = mul_div_rem_small(fractional, scale, denominator);
     let mut magnitude = base
         .checked_add(fractional_ticks)
         .ok_or(TimeError::ExceedsProjectLimit)?;
@@ -311,10 +310,7 @@ mod tests {
             ratio_seconds_to_ticks(i128::MIN, -i128::MAX),
             Ok(Ticks(TICKS_PER_SECOND))
         );
-        assert_eq!(
-            ratio_seconds_to_ticks(1, i128::MIN),
-            Ok(Ticks(0))
-        );
+        assert_eq!(ratio_seconds_to_ticks(1, i128::MIN), Ok(Ticks(0)));
         assert_eq!(
             ratio_seconds_to_ticks(i128::MIN, i128::MIN),
             Ok(Ticks(TICKS_PER_SECOND))
