@@ -52,22 +52,6 @@ impl Ticks {
     }
 }
 
-/// floor(n/d + 1/2) for d > 0: rounds ties toward +infinity, including negative n.
-///
-/// Using Euclidean quotient and remainder avoids doubling n or d, which could
-/// overflow i128 even when the rounded quotient itself is representable.
-fn div_round_half_up(n: i128, d: i128) -> Result<i128, TimeError> {
-    debug_assert!(d > 0);
-    let quotient = n.div_euclid(d);
-    let remainder = n.rem_euclid(d);
-    let round_up_threshold = d / 2 + d % 2;
-    if remainder >= round_up_threshold {
-        quotient.checked_add(1).ok_or(TimeError::Overflow)
-    } else {
-        Ok(quotient)
-    }
-}
-
 /// Divide value * multiplier by divisor without forming the potentially overflowing
 /// product. Preconditions: 0 <= value < divisor and divisor > 0.
 fn mul_div_rem_small(value: i128, multiplier: u32, divisor: i128) -> (i128, i128) {
