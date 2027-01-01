@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
-  Activity, AudioLines, Bell, ChevronDown, ChevronRight, CircleHelp,
-  Clapperboard, Command, Film, FolderOpen, Grid2X2, Headphones,
-  Layers3, LayoutPanelLeft, ListFilter, Maximize2, MessageSquare,
-  MoreHorizontal, PanelRightClose, Play, Plus, Search, Settings2,
+  AudioLines, Bell, ChevronDown, ChevronRight, CircleHelp,
+  Clapperboard, Command, Film, FolderOpen, Headphones,
+  Layers3, LayoutPanelLeft, ListFilter, Maximize2,
+  MoreHorizontal, Play, Plus, Search, Settings2,
   SlidersHorizontal, Sparkles, Video, WandSparkles, Waves, X
 } from "lucide-react";
 
