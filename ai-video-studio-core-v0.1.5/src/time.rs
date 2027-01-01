@@ -52,13 +52,20 @@ impl Ticks {
     }
 }
 
-/// floor(n/d + 1/2) for d > 0: rounds ties toward +infinity, correct for negative n too.
+/// floor(n/d + 1/2) for d > 0: rounds ties toward +infinity, including negative n.
+///
+/// Using Euclidean quotient and remainder avoids doubling n or d, which could
+/// overflow i128 even when the rounded quotient itself is representable.
 fn div_round_half_up(n: i128, d: i128) -> Result<i128, TimeError> {
     debug_assert!(d > 0);
-    let twice = n.checked_mul(2).ok_or(TimeError::Overflow)?;
-    let top = twice.checked_add(d).ok_or(TimeError::Overflow)?;
-    let bottom = d.checked_mul(2).ok_or(TimeError::Overflow)?;
-    Ok(top.div_euclid(bottom))
+    let quotient = n.div_euclid(d);
+    let remainder = n.rem_euclid(d);
+    let round_up_threshold = d / 2 + d % 2;
+    if remainder >= round_up_threshold {
+        quotient.checked_add(1).ok_or(TimeError::Overflow)
+    } else {
+        Ok(quotient)
+    }
 }
 
 /// Signed rational seconds (num/den) to ticks, round-half-up. Source PTS values can be
@@ -233,6 +240,19 @@ mod tests {
         assert_eq!(
             ratio_seconds_to_ticks(1, 3 * TICKS_PER_SECOND as i128),
             Ok(Ticks(0))
+        );
+    }
+
+    #[test]
+    fn rounding_large_intermediates_without_false_overflow() {
+        let large = i128::MAX / TICKS_PER_SECOND as i128;
+        assert_eq!(
+            ratio_seconds_to_ticks(large, large),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(-large, large),
+            Ok(Ticks(-TICKS_PER_SECOND))
         );
     }
 
