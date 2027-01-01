@@ -360,7 +360,7 @@ mod tests {
         );
         assert_eq!(
             ratio_seconds_to_ticks(i128::MIN, -1),
-            Err(TimeError::Overflow)
+            Err(TimeError::ExceedsProjectLimit)
         );
         assert_eq!(pts_to_ticks(1, 0, 90_000), Err(TimeError::InvalidTimebase));
         assert_eq!(pts_to_ticks(1, 1, 0), Err(TimeError::InvalidTimebase));
