@@ -54,14 +54,14 @@ impl Ticks {
 
 /// Divide value * multiplier by divisor without forming the potentially overflowing
 /// product. Preconditions: 0 <= value < divisor and divisor > 0.
-fn mul_div_rem_small(value: i128, multiplier: u32, divisor: i128) -> (i128, i128) {
-    let mut quotient = 0_i128;
-    let mut remainder = 0_i128;
+fn mul_div_rem_small(value: u128, multiplier: u32, divisor: u128) -> (u128, u128) {
+    let mut quotient = 0_u128;
+    let mut remainder = 0_u128;
     let significant_bits = u32::BITS - multiplier.leading_zeros();
 
     for bit in (0..significant_bits).rev() {
         quotient *= 2;
-        // Double the remainder modulo divisor without overflowing i128.
+        // Double the remainder modulo divisor without overflowing u128.
         if remainder >= divisor - remainder {
             remainder -= divisor - remainder;
             quotient += 1;
@@ -70,7 +70,7 @@ fn mul_div_rem_small(value: i128, multiplier: u32, divisor: i128) -> (i128, i128
         }
 
         if (multiplier & (1_u32 << bit)) != 0 {
-            // Add value modulo divisor without overflowing i128.
+            // Add value modulo divisor without overflowing u128.
             if remainder >= divisor - value {
                 remainder -= divisor - value;
                 quotient += 1;
@@ -85,40 +85,46 @@ fn mul_div_rem_small(value: i128, multiplier: u32, divisor: i128) -> (i128, i128
 
 /// Signed rational seconds (num/den) to ticks, round-half-up. Source PTS values can be
 /// negative (start offsets, B-frame delay), so negative numerators are allowed here.
+/// Ties round toward positive infinity, including for negative values.
 pub fn ratio_seconds_to_ticks(num: i128, den: i128) -> Result<Ticks, TimeError> {
     if den == 0 {
         return Err(TimeError::ZeroDenominator);
     }
-    let (num, den) = if den < 0 {
-        (
-            num.checked_neg().ok_or(TimeError::Overflow)?,
-            den.checked_neg().ok_or(TimeError::Overflow)?,
-        )
-    } else {
-        (num, den)
-    };
 
-    // Split the rational before scaling. This avoids num * TICKS_PER_SECOND,
-    // which can overflow even when the final tick value is small and valid.
-    let whole = num.div_euclid(den);
-    let fractional = num.rem_euclid(den);
+    // Unsigned magnitudes handle i128::MIN without attempting an unrepresentable negation.
+    let negative = (num < 0) ^ (den < 0);
+    let numerator = num.unsigned_abs();
+    let denominator = den.unsigned_abs();
+    let (whole, fractional) = (numerator / denominator, numerator % denominator);
     let scale = TICKS_PER_SECOND as u32;
-    let base = whole
-        .checked_mul(scale as i128)
-        .ok_or(TimeError::Overflow)?;
-    let (fractional_ticks, remainder) =
-        mul_div_rem_small(fractional, scale, den);
-    let mut ticks = base
-        .checked_add(fractional_ticks)
-        .ok_or(TimeError::Overflow)?;
 
-    // Round to nearest, with exact ties toward positive infinity.
-    if remainder >= den / 2 + den % 2 {
-        ticks = ticks.checked_add(1).ok_or(TimeError::Overflow)?;
+    let base = whole
+        .checked_mul(scale as u128)
+        .ok_or(TimeError::ExceedsProjectLimit)?;
+    let (fractional_ticks, remainder) =
+        mul_div_rem_small(fractional, scale, denominator);
+    let mut magnitude = base
+        .checked_add(fractional_ticks)
+        .ok_or(TimeError::ExceedsProjectLimit)?;
+
+    // For positive values, exact halves round up. For negative values, exact
+    // halves stay toward zero so the signed result rounds toward +infinity.
+    let round_up = if negative {
+        remainder > denominator - remainder
+    } else {
+        remainder >= denominator - remainder
+    };
+    if round_up {
+        magnitude = magnitude
+            .checked_add(1)
+            .ok_or(TimeError::ExceedsProjectLimit)?;
     }
 
-    let ticks = i64::try_from(ticks).map_err(|_| TimeError::Overflow)?;
-    Ticks::new(ticks)
+    if magnitude > MAX_TICKS as u128 {
+        return Err(TimeError::ExceedsProjectLimit);
+    }
+    let ticks = magnitude as i64;
+    Ticks::new(if negative { -ticks } else { ticks })
 }
 
 /// Source timestamp (pts units of tb_num/tb_den seconds) to ticks.
@@ -299,6 +305,18 @@ mod tests {
         );
         assert_eq!(
             ratio_seconds_to_ticks(i128::MAX, i128::MAX - 1),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, -i128::MAX),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(1, i128::MIN),
+            Ok(Ticks(0))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, i128::MIN),
             Ok(Ticks(TICKS_PER_SECOND))
         );
     }
