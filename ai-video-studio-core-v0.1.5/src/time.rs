@@ -68,6 +68,37 @@ fn div_round_half_up(n: i128, d: i128) -> Result<i128, TimeError> {
     }
 }
 
+/// Divide value * multiplier by divisor without forming the potentially overflowing
+/// product. Preconditions: 0 <= value < divisor and divisor > 0.
+fn mul_div_rem_small(value: i128, multiplier: u32, divisor: i128) -> (i128, i128) {
+    let mut quotient = 0_i128;
+    let mut remainder = 0_i128;
+    let significant_bits = u32::BITS - multiplier.leading_zeros();
+
+    for bit in (0..significant_bits).rev() {
+        quotient *= 2;
+        // Double the remainder modulo divisor without overflowing i128.
+        if remainder >= divisor - remainder {
+            remainder -= divisor - remainder;
+            quotient += 1;
+        } else {
+            remainder += remainder;
+        }
+
+        if (multiplier & (1_u32 << bit)) != 0 {
+            // Add value modulo divisor without overflowing i128.
+            if remainder >= divisor - value {
+                remainder -= divisor - value;
+                quotient += 1;
+            } else {
+                remainder += value;
+            }
+        }
+    }
+
+    (quotient, remainder)
+}
+
 /// Signed rational seconds (num/den) to ticks, round-half-up. Source PTS values can be
 /// negative (start offsets, B-frame delay), so negative numerators are allowed here.
 pub fn ratio_seconds_to_ticks(num: i128, den: i128) -> Result<Ticks, TimeError> {
@@ -82,10 +113,26 @@ pub fn ratio_seconds_to_ticks(num: i128, den: i128) -> Result<Ticks, TimeError> 
     } else {
         (num, den)
     };
-    let scaled = num
-        .checked_mul(TICKS_PER_SECOND as i128)
+
+    // Split the rational before scaling. This avoids num * TICKS_PER_SECOND,
+    // which can overflow even when the final tick value is small and valid.
+    let whole = num.div_euclid(den);
+    let fractional = num.rem_euclid(den);
+    let scale = TICKS_PER_SECOND as u32;
+    let base = whole
+        .checked_mul(scale as i128)
         .ok_or(TimeError::Overflow)?;
-    let ticks = div_round_half_up(scaled, den)?;
+    let (fractional_ticks, remainder) =
+        mul_div_rem_small(fractional, scale, den);
+    let mut ticks = base
+        .checked_add(fractional_ticks)
+        .ok_or(TimeError::Overflow)?;
+
+    // Round to nearest, with exact ties toward positive infinity.
+    if remainder >= den / 2 + den % 2 {
+        ticks = ticks.checked_add(1).ok_or(TimeError::Overflow)?;
+    }
+
     let ticks = i64::try_from(ticks).map_err(|_| TimeError::Overflow)?;
     Ticks::new(ticks)
 }
@@ -253,6 +300,22 @@ mod tests {
         assert_eq!(
             ratio_seconds_to_ticks(-large, large),
             Ok(Ticks(-TICKS_PER_SECOND))
+        );
+    }
+
+    #[test]
+    fn scaling_near_i128_limits_without_false_overflow() {
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MAX, i128::MAX),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, i128::MAX),
+            Ok(Ticks(-TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MAX, i128::MAX - 1),
+            Ok(Ticks(TICKS_PER_SECOND))
         );
     }
 
