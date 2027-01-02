@@ -1,4 +1,4 @@
-use avs_core::{Command, CommandBatch, CommandOrigin, ProjectConfig, Store};
+use avs_core::{Command, CommandBatch, CommandOrigin, EntityKind, ProjectConfig, Store};
 use tempfile::tempdir;
 
 fn config() -> ProjectConfig {
