@@ -787,7 +787,7 @@ mod tests {
         store.close().unwrap();
     }
 
-    
+
     #[test]
     fn imported_external_media_is_reported_online_then_missing() {
         let directory = tempfile::tempdir().unwrap();
