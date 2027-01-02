@@ -44,16 +44,15 @@ was not implemented or tested.
 - Portable lexical media-path parsing: both slash styles are normalized for
   project-relative paths; traversal, Windows device names, ADS syntax, and
   unsupported path forms are rejected on every host.
-- Initial capability-based SafeFs slice: `SafeProjectMediaRoot` opens the trusted
-  project directory once and exposes read-only, handle-relative opens for
-  project-managed media. Tests cover in-root reads, traversal, directories,
-  Unix/Windows symlink containment, and a Unix symlink target ending in a
-  separator. These are targeted regression cases, not proof of universal
-  race-free behaviour on every filesystem.
-- Project-relative availability/relink validation now opens through
-  `SafeProjectMediaRoot`; external-absolute paths still use an ambient file
-  open because they intentionally refer outside the project directory. Tests
-  confirm external regular files are accepted and directories are rejected.
+- Capability-based SafeFs: `SafeProjectMediaRoot` opens the trusted project
+  directory once and exposes read-only, handle-relative opens for project media.
+  External absolute media is opened relative to the explicitly selected parent
+  directory through a capability; final symlinks cannot redirect access outside
+  that selected directory. `Store::open_asset_media` returns a retained read-only
+  file handle for future preview/render consumers. Tests cover project-relative
+  and external reads, directories, traversal, and symlink containment. These are
+  targeted regression cases, not proof of universal race-free behaviour on every
+  filesystem.
 - BEGIN IMMEDIATE transactions, pre-commit foreign_key_check, rollback on
   validation/SQL errors, and no-op batch rejection without a revision change.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
@@ -71,17 +70,16 @@ was not implemented or tested.
 ## Known gaps (not represented as complete)
 
 The Rust core is still a storage/command foundation, not a usable video editor.
-The SafeFs layer is an initial read-only project-relative slice. External-
-absolute media access still uses ambient file access, and the preview/render
-pipeline does not yet consume persistent safe file handles. It has no media
+The SafeFs layer provides read-only project-relative and selected-parent-scoped
+external media opens, and `Store::open_asset_media` now exposes retained handles.
+The preview/render pipeline does not yet consume those handles. It has no media
 metadata/probing, thumbnail or waveform cache, proxy generation, playback/preview,
 render/export pipeline, Tauri bindings, or React timeline/media-bin UI.
 
-Further core hardening remains: capability-scoped external-absolute access,
-managed-media write/move operations, Windows/macOS symlink and race tests,
-integration of retained safe file handles into future preview/render consumers,
-broader real-filesystem backup/restore failure tests, path-alias and symlink-
-parent tests, project-size warning, randomized model-based history tests,
+Further core hardening remains: managed-media write/move operations,
+Windows/macOS-specific external symlink and race coverage, integration of
+retained safe file handles into future preview/render consumers, reproducible
+disk-full testing, project-size warning, randomized model-based history tests,
 and a defined policy for non-undoable system-origin edits. WAL is not enabled.
 The .avs format and implementation remain provisional until these gaps are
 addressed.
