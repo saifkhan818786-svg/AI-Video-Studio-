@@ -59,7 +59,7 @@ jobs:
       - name: Frontend production build
         run: npm run build
       - name: Generate platform icon variants
-        run: npm run tauri -- icon src-tauri/icons/icon.png
+        run: npm run tauri -- icon src-tauri/icons/icon.svg
       - name: Core SQL and schema regression checks
         working-directory: ai-video-studio-core-v0.1.5
         run: |
