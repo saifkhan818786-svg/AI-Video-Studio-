@@ -13,6 +13,7 @@ pub fn run() {
             commands::open_project,
             commands::close_project,
             commands::project_snapshot,
+            commands::save_project,
             commands::create_track,
             commands::rename_track,
             commands::import_media,
