@@ -114,9 +114,8 @@ jobs:
       - name: Install Linux desktop, native-dialog and WebDriver dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb xdotool dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb dbus-x11
           command -v WebKitWebDriver
-          command -v xdotool
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
