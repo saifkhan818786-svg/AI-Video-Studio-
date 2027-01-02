@@ -299,7 +299,6 @@ fn external_media_open_rejects_windows_file_symlink_escape() {
     assert!(open_external_read(path.to_str().unwrap()).is_err());
 }
 
-
 #[cfg(unix)]
 #[test]
 fn external_media_open_permits_symlink_target_inside_selected_parent() {
