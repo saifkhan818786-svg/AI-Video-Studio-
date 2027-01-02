@@ -1,0 +1,400 @@
+use avs_core::{
+    frames_to_ticks, ticks_to_frame_floor, Command, CommandBatch, CommandOrigin, CommandReceipt,
+    EntityDraft, EntityId, EntityKind, EntitySnapshot, FrameRate, MediaAvailability, MediaLocation,
+    MediaLocationKind, ProjectConfig, Store, Ticks,
+};
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    path::Path,
+    sync::{Mutex, MutexGuard},
+};
+use tauri::State;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct AppState {
+    project: Mutex<Option<Store>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfoDto {
+    project_id: String,
+    name: String,
+    revision: i64,
+    next_id: i64,
+    clean_shutdown: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectConfigDto {
+    fps_num: u32,
+    fps_den: u32,
+    sample_rate: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityDto {
+    id: String,
+    kind: String,
+    parent_id: Option<String>,
+    source_asset_id: Option<String>,
+    data: Value,
+    name: Option<String>,
+    start_frame: Option<i64>,
+    source_in_frame: Option<i64>,
+    source_out_frame: Option<i64>,
+    media_status: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshotDto {
+    info: ProjectInfoDto,
+    config: ProjectConfigDto,
+    entities: Vec<EntityDto>,
+    undo_target: Option<i64>,
+    redo_target: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandReceiptDto {
+    transaction_id: String,
+    revision: i64,
+    affected_entities: Vec<String>,
+    replayed: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupReceiptDto {
+    path: String,
+    project_id: String,
+    captured_revision: i64,
+    schema_version: i64,
+    byte_length: u64,
+}
+
+fn project_lock<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Option<Store>>, String> {
+    state.project.lock().map_err(|_| "project state lock is poisoned".to_owned())
+}
+
+fn require_store<'a>(guard: &'a mut Option<Store>) -> Result<&'a mut Store, String> {
+    guard.as_mut().ok_or_else(|| "No project is open".to_owned())
+}
+
+fn snapshot(store: &Store) -> Result<ProjectSnapshotDto, String> {
+    let info = store.info().map_err(|e| e.to_string())?;
+    let config = store.config().map_err(|e| e.to_string())?;
+    let rate = FrameRate::new(config.fps_num, config.fps_den).map_err(|e| e.to_string())?;
+    let entities = store
+        .list_entities(None)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|entity| entity_dto(store, entity, rate))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(ProjectSnapshotDto {
+        info: ProjectInfoDto {
+            project_id: info.project_id,
+            name: info.name,
+            revision: info.revision,
+            next_id: info.next_id,
+            clean_shutdown: info.clean_shutdown,
+        },
+        config: ProjectConfigDto {
+            fps_num: config.fps_num,
+            fps_den: config.fps_den,
+            sample_rate: config.sample_rate,
+        },
+        entities,
+        undo_target: store.next_undo_revision().map_err(|e| e.to_string())?,
+        redo_target: store.next_redo_revision().map_err(|e| e.to_string())?,
+    })
+}
+
+fn entity_dto(store: &Store, entity: EntitySnapshot, rate: FrameRate) -> Result<EntityDto, String> {
+    let data: Value = serde_json::from_str(&entity.data_json).map_err(|e| e.to_string())?;
+    let read_frame = |key: &str| -> Result<Option<i64>, String> {
+        match data.get(key).and_then(Value::as_i64) {
+            Some(ticks) => {
+                let ticks = Ticks::new(ticks).map_err(|e| e.to_string())?;
+                Ok(Some(ticks_to_frame_floor(ticks, rate)))
+            }
+            None => Ok(None),
+        }
+    };
+    let media_status = if entity.kind == EntityKind::Asset {
+        Some(match store.media_availability(&entity.id).map_err(|e| e.to_string())? {
+            MediaAvailability::Online => "online",
+            MediaAvailability::Missing => "missing",
+            MediaAvailability::Inaccessible => "inaccessible",
+            MediaAvailability::Unresolved => "unresolved",
+        }.to_owned())
+    } else {
+        None
+    };
+
+    Ok(EntityDto {
+        id: entity.id.0,
+        kind: match entity.kind {
+            EntityKind::Asset => "asset",
+            EntityKind::Track => "track",
+            EntityKind::Clip => "clip",
+        }.to_owned(),
+        parent_id: entity.parent_id.map(|id| id.0),
+        source_asset_id: entity.source_asset_id.map(|id| id.0),
+        name: data.get("name").and_then(Value::as_str).map(str::to_owned),
+        start_frame: read_frame("start_ticks")?,
+        source_in_frame: read_frame("source_in_ticks")?,
+        source_out_frame: read_frame("source_out_ticks")?,
+        data,
+        media_status,
+    })
+}
+
+fn receipt_dto(receipt: CommandReceipt) -> CommandReceiptDto {
+    CommandReceiptDto {
+        transaction_id: receipt.transaction_id,
+        revision: receipt.revision,
+        affected_entities: receipt.affected_entities.into_iter().map(|id| id.0).collect(),
+        replayed: receipt.replayed,
+    }
+}
+
+fn execute(store: &mut Store, label: &str, commands: Vec<Command>) -> Result<CommandReceiptDto, String> {
+    let info = store.info().map_err(|e| e.to_string())?;
+    let batch = CommandBatch {
+        transaction_id: Uuid::new_v4().to_string(),
+        expected_revision: info.revision,
+        origin: CommandOrigin::Ui,
+        label: label.to_owned(),
+        commands,
+    };
+    store.execute(&batch).map(receipt_dto).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn create_project(
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+    fps_num: u32,
+    fps_den: u32,
+    sample_rate: u32,
+) -> Result<ProjectSnapshotDto, String> {
+    let mut guard = project_lock(&state)?;
+    if guard.is_some() {
+        return Err("Close the current project before creating another".into());
+    }
+    let store = Store::create(
+        path,
+        &name,
+        ProjectConfig { fps_num, fps_den, sample_rate },
+    ).map_err(|e| e.to_string())?;
+    *guard = Some(store);
+    snapshot(guard.as_ref().expect("project was just created"))
+}
+
+#[tauri::command]
+pub fn open_project(state: State<'_, AppState>, path: String) -> Result<ProjectSnapshotDto, String> {
+    let mut guard = project_lock(&state)?;
+    if guard.is_some() {
+        return Err("Close the current project before opening another".into());
+    }
+    *guard = Some(Store::open(path).map_err(|e| e.to_string())?);
+    snapshot(guard.as_ref().expect("project was just opened"))
+}
+
+#[tauri::command]
+pub fn close_project(state: State<'_, AppState>) -> Result<(), String> {
+    let mut guard = project_lock(&state)?;
+    if let Some(store) = guard.take() {
+        store.close().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn project_snapshot(state: State<'_, AppState>) -> Result<ProjectSnapshotDto, String> {
+    let mut guard = project_lock(&state)?;
+    snapshot(require_store(&mut guard)?)
+}
+
+#[tauri::command]
+pub fn create_track(state: State<'_, AppState>, name: String) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    execute(require_store(&mut guard)?, "Create track", vec![Command::CreateTrackAuto { name }])
+}
+
+#[tauri::command]
+pub fn rename_track(state: State<'_, AppState>, track_id: String, name: String) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    execute(
+        require_store(&mut guard)?,
+        "Rename track",
+        vec![Command::RenameTrack { track_id: EntityId(track_id), name }],
+    )
+}
+
+#[tauri::command]
+pub fn import_media(state: State<'_, AppState>, path: String) -> Result<CommandReceiptDto, String> {
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "Selected media file has no valid filename".to_owned())?
+        .to_owned();
+    let id = EntityId(Uuid::new_v4().simple().to_string());
+    let asset = EntityDraft { id: id.clone(), name };
+    let location = MediaLocation { kind: MediaLocationKind::ExternalAbsolute, path };
+    let mut guard = project_lock(&state)?;
+    execute(
+        require_store(&mut guard)?,
+        "Import media",
+        vec![
+            Command::CreateAsset { asset },
+            Command::SetAssetLocation { asset_id: id, location },
+        ],
+    )
+}
+
+#[tauri::command]
+pub fn create_clip(
+    state: State<'_, AppState>,
+    track_id: String,
+    asset_id: String,
+    start_frame: i64,
+    source_in_frame: i64,
+    source_out_frame: i64,
+) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let config = store.config().map_err(|e| e.to_string())?;
+    let rate = FrameRate::new(config.fps_num, config.fps_den).map_err(|e| e.to_string())?;
+    let command = Command::CreateClipAuto {
+        track_id: EntityId(track_id),
+        asset_id: EntityId(asset_id),
+        start_ticks: frames_to_ticks(start_frame, rate).map_err(|e| e.to_string())?.get(),
+        source_in_ticks: frames_to_ticks(source_in_frame, rate).map_err(|e| e.to_string())?.get(),
+        source_out_ticks: frames_to_ticks(source_out_frame, rate).map_err(|e| e.to_string())?.get(),
+    };
+    execute(store, "Add clip to timeline", vec![command])
+}
+
+#[tauri::command]
+pub fn move_clip(
+    state: State<'_, AppState>,
+    clip_id: String,
+    track_id: String,
+    start_frame: i64,
+) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let config = store.config().map_err(|e| e.to_string())?;
+    let rate = FrameRate::new(config.fps_num, config.fps_den).map_err(|e| e.to_string())?;
+    let command = Command::MoveClip {
+        clip_id: EntityId(clip_id),
+        track_id: EntityId(track_id),
+        start_ticks: frames_to_ticks(start_frame, rate).map_err(|e| e.to_string())?.get(),
+    };
+    execute(store, "Move clip", vec![command])
+}
+
+#[tauri::command]
+pub fn trim_clip(
+    state: State<'_, AppState>,
+    clip_id: String,
+    source_in_frame: i64,
+    source_out_frame: i64,
+) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let config = store.config().map_err(|e| e.to_string())?;
+    let rate = FrameRate::new(config.fps_num, config.fps_den).map_err(|e| e.to_string())?;
+    let command = Command::TrimClip {
+        clip_id: EntityId(clip_id),
+        source_in_ticks: frames_to_ticks(source_in_frame, rate).map_err(|e| e.to_string())?.get(),
+        source_out_ticks: frames_to_ticks(source_out_frame, rate).map_err(|e| e.to_string())?.get(),
+    };
+    execute(store, "Trim clip", vec![command])
+}
+
+#[tauri::command]
+pub fn split_clip(state: State<'_, AppState>, clip_id: String, split_at_frame: i64) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let config = store.config().map_err(|e| e.to_string())?;
+    let rate = FrameRate::new(config.fps_num, config.fps_den).map_err(|e| e.to_string())?;
+    let command = Command::SplitClip {
+        clip_id: EntityId(clip_id),
+        split_at_ticks: frames_to_ticks(split_at_frame, rate).map_err(|e| e.to_string())?.get(),
+    };
+    execute(store, "Split clip", vec![command])
+}
+
+#[tauri::command]
+pub fn undo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let target = store.next_undo_revision().map_err(|e| e.to_string())?
+        .ok_or_else(|| "Nothing to undo".to_owned())?;
+    let expected = store.info().map_err(|e| e.to_string())?.revision;
+    store.undo(target, expected, &Uuid::new_v4().to_string(), CommandOrigin::Ui, "Undo")
+        .map(receipt_dto).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn redo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    let target = store.next_redo_revision().map_err(|e| e.to_string())?
+        .ok_or_else(|| "Nothing to redo".to_owned())?;
+    let expected = store.info().map_err(|e| e.to_string())?.revision;
+    store.redo(target, expected, &Uuid::new_v4().to_string(), CommandOrigin::Ui, "Redo")
+        .map(receipt_dto).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn backup_project(state: State<'_, AppState>, destination: String) -> Result<BackupReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    let receipt = require_store(&mut guard)?.backup_to(destination).map_err(|e| e.to_string())?;
+    Ok(BackupReceiptDto {
+        path: receipt.path.to_string_lossy().into_owned(),
+        project_id: receipt.project_id,
+        captured_revision: receipt.captured_revision,
+        schema_version: receipt.schema_version,
+        byte_length: receipt.byte_length,
+    })
+}
+
+#[tauri::command]
+pub fn restore_project(
+    state: State<'_, AppState>,
+    backup: String,
+    destination: String,
+) -> Result<ProjectSnapshotDto, String> {
+    let mut guard = project_lock(&state)?;
+    if guard.is_some() {
+        return Err("Close the current project before restoring a backup".into());
+    }
+    Store::restore_from(backup, &destination).map_err(|e| e.to_string())?;
+    *guard = Some(Store::open(destination).map_err(|e| e.to_string())?);
+    snapshot(guard.as_ref().expect("restored project was just opened"))
+}
+
+#[tauri::command]
+pub fn media_availability(state: State<'_, AppState>, asset_id: String) -> Result<String, String> {
+    let mut guard = project_lock(&state)?;
+    let status = require_store(&mut guard)?.media_availability(&EntityId(asset_id)).map_err(|e| e.to_string())?;
+    Ok(match status {
+        MediaAvailability::Online => "online",
+        MediaAvailability::Missing => "missing",
+        MediaAvailability::Inaccessible => "inaccessible",
+        MediaAvailability::Unresolved => "unresolved",
+    }.to_owned())
+}
