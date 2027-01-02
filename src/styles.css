@@ -134,6 +134,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .statusbar > div:first-child { color: #c0c6d0; }
 .statusbar > div:last-child { font: 10px var(--mono); letter-spacing: .3px; }
 .status-divider { color: #858e9d; }
+.ai-panel[hidden] { display: none; }
 .ai-panel { width: 285px; flex: none; background: #191c23; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .ai-heading { height: 53px; flex: none; justify-content: space-between; padding: 0 13px; border-bottom: 1px solid var(--line); }
 .ai-title { gap: 9px; }
