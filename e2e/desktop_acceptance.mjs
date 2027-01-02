@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { Builder, By, Capabilities, until } from "selenium-webdriver";
 
 const root = process.cwd();
@@ -50,9 +50,17 @@ async function installDialogBridge() {
 async function click(selector) {
   console.log("CLICK:", selector);
   const element = await driver.findElement(By.css(selector));
-  // WebKitWebDriver currently lacks native element-click support; DOM click
-  // through executeScript is supported by the official Tauri WebDriver bridge.
-  await driver.executeScript("arguments[0].click()", element);
+  await driver.executeScript("arguments[0].scrollIntoView({block: 'center', inline: 'center'})", element);
+  const point = await driver.executeScript(
+    "const r = arguments[0].getBoundingClientRect(); return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), disabled: !!arguments[0].disabled};",
+    element,
+  );
+  assert.equal(point.disabled, false, `Cannot click disabled control: ${selector}`);
+  for (const args of [["mousemove", "--sync", String(point.x), String(point.y)], ["click", "1"]]) {
+    const result = spawnSync("xdotool", args, { stdio: "inherit" });
+    if (result.status !== 0) throw new Error(`xdotool failed for ${selector}: ${args.join(" ")}`);
+  }
+  await sleep(250);
 }
 
 async function setValue(selector, value) {
