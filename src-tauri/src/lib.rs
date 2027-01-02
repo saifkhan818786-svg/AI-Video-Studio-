@@ -27,12 +27,7 @@ pub fn run() {
         ])
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
-                let state = window.state::<AppState>();
-                if let Ok(mut guard) = state.project.lock() {
-                    if let Some(store) = guard.take() {
-                        let _ = store.close();
-                    }
-                }
+                window.state::<AppState>().close_on_exit();
             }
         })
         .run(tauri::generate_context!())
