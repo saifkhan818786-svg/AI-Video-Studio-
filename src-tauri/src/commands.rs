@@ -643,7 +643,7 @@ mod tests {
         store.save().unwrap();
         store.close().unwrap();
 
-        let reopened = Store::open(&path).unwrap();
+        let mut reopened = Store::open(&path).unwrap();
         let restored = snapshot(&reopened).unwrap();
         assert_eq!(
             restored.entities.iter().find(|entity| entity.id == track_id).unwrap().name.as_deref(),
