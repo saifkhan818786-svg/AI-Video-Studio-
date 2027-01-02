@@ -43,6 +43,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -53,6 +56,12 @@ jobs:
         run: npm install
       - name: Frontend production build
         run: npm run build
+      - name: Core SQL and schema regression checks
+        working-directory: ai-video-studio-core-v0.1.5
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
       - name: Core Rust formatting
         run: cargo fmt --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml -- --check
       - name: Core Rust Clippy
@@ -67,6 +76,10 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Rust Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Tauri cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Tauri cargo build
+        run: cargo build --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Tauri desktop build
