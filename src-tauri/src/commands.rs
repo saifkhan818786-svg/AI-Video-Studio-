@@ -434,6 +434,19 @@ pub fn split_clip(
 }
 
 #[tauri::command]
+pub fn delete_entity(
+    state: State<'_, AppState>,
+    entity_id: String,
+) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    execute(
+        require_store(&mut guard)?,
+        "Delete entity",
+        vec![Command::DeleteEntity { entity_id: EntityId(entity_id) }],
+    )
+}
+
+#[tauri::command]
 pub fn undo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, String> {
     let mut guard = project_lock(&state)?;
     let store = require_store(&mut guard)?;
