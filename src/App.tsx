@@ -209,6 +209,7 @@ function App() {
         <section className="timeline">
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
+              <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.max(1, Number(event.target.value) || 1))} /></label>
               <button title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
               <button title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
               <button onClick={addTrack} disabled={!project || busy}><Plus size={15} /> Track</button>
