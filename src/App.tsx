@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AudioLines, Bell, ChevronDown, ChevronRight, CircleHelp,
   Clapperboard, Command, Film, FolderOpen, Headphones,
@@ -16,6 +16,11 @@ const tracks = [
 
 function App() {
   const [chatOpen, setChatOpen] = useState(false);
+  const aiTriggerRef = useRef<HTMLButtonElement>(null);
+  const closeChat = () => {
+    setChatOpen(false);
+    window.requestAnimationFrame(() => aiTriggerRef.current?.focus());
+  };
   const [activePanel, setActivePanel] = useState<Panel>("media");
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [selectedTool, setSelectedTool] = useState("select");
@@ -50,7 +55,7 @@ function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (renaming) cancelRename();
-      else if (chatOpen) setChatOpen(false);
+      else if (chatOpen) closeChat();
       else if (mobilePanelOpen) setMobilePanelOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
@@ -63,14 +68,14 @@ function App() {
       <header className="topbar">
         <div className="brand"><div className="brand-mark"><Clapperboard size={19} /></div><span>AI VIDEO <b>STUDIO</b></span><span className="version">V1 · PREVIEW</span></div>
         <div className="project-title">
-          {renaming ? <input aria-label="Project name" autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)} onBlur={saveRename} onKeyDown={e => { if (e.key === "Enter") saveRename(); }} /> : <button className="project-name" onClick={startRename}>{projectName}<ChevronDown size={14} /></button>}
+          {renaming ? <input aria-label="Project name" autoFocus value={renameDraft} onChange={e => setRenameDraft(e.target.value)} onBlur={saveRename} onKeyDown={e => { if (e.key === "Enter") saveRename(); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancelRename(); } }} /> : <button className="project-name" onClick={startRename}>{projectName}<ChevronDown size={14} /></button>}
           <span className="save-state"><span className="status-dot" /> Local workspace · Not saved</span>
         </div>
         <div className="top-actions">
           <button className="icon-button" aria-label="Notifications" onClick={() => announce("No notifications")}><Bell size={17} /></button>
           <button className="icon-button" aria-label="Settings unavailable" onClick={() => announce("Project settings will be connected to the Rust core")}><Settings2 size={17} /></button>
           <button className="help-button" onClick={() => announce("Help and keyboard shortcuts are coming soon")}><CircleHelp size={16} /><span>Help</span></button>
-          <button className="ai-trigger" aria-label={chatOpen ? "Close AI assistant" : "Open AI assistant"} aria-expanded={chatOpen} aria-controls="ai-assistant-panel" onClick={() => setChatOpen(open => !open)}><Sparkles size={16} /><span>AI Assistant</span></button>
+          <button ref={aiTriggerRef} className="ai-trigger" aria-label={chatOpen ? "Close AI assistant" : "Open AI assistant"} aria-expanded={chatOpen} aria-controls="ai-assistant-panel" onClick={() => setChatOpen(open => !open)}><Sparkles size={16} /><span>AI Assistant</span></button>
           <button className="export-button" aria-label="Export unavailable" disabled title="Export will be enabled when the render engine is implemented"><Video size={15} /> Export <span className="soon">SOON</span></button>
         </div>
       </header>
@@ -127,7 +132,7 @@ function App() {
           </div>
         </section>
 
-        {chatOpen && <aside id="ai-assistant-panel" className="ai-panel" aria-label="AI Assistant"><div className="ai-heading"><div className="ai-title"><div className="ai-spark"><Sparkles size={15} /></div><div><b>AI Assistant</b><small>Creative co-pilot · Preview</small></div></div><button className="icon-button tiny" aria-label="Close AI assistant" onClick={() => setChatOpen(false)}><X size={17} /></button></div><div className="ai-welcome"><div className="welcome-icon"><WandSparkles size={22} /></div><h2>What are we creating?</h2><p>Describe an edit in plain language. Your ideas will become reviewable edit suggestions.</p></div><div className="suggestion-list"><span className="eyebrow">TRY ASKING</span>{["Find the best moments in my footage","Create a clean intro with titles","Suggest a faster, more dynamic cut"].map(item => <button key={item} onClick={() => announce("AI planning is not connected yet: " + item)}>{item}<ChevronRight size={14} /></button>)}</div><div className="ai-disabled-note"><Sparkles size={14} /> AI planner is not connected yet. No video is uploaded or processed.</div><div className="chat-input"><input disabled placeholder="Describe your edit..." aria-label="Describe your edit" /><button disabled aria-label="Send prompt"><Plus size={17} /></button></div></aside>}
+        <aside id="ai-assistant-panel" className="ai-panel" aria-label="AI Assistant" hidden={!chatOpen}><div className="ai-heading"><div className="ai-title"><div className="ai-spark"><Sparkles size={15} /></div><div><b>AI Assistant</b><small>Creative co-pilot · Preview</small></div></div><button className="icon-button tiny" aria-label="Close AI assistant" onClick={closeChat}><X size={17} /></button></div><div className="ai-welcome"><div className="welcome-icon"><WandSparkles size={22} /></div><h2>What are we creating?</h2><p>Describe an edit in plain language. Your ideas will become reviewable edit suggestions.</p></div><div className="suggestion-list"><span className="eyebrow">TRY ASKING</span>{["Find the best moments in my footage","Create a clean intro with titles","Suggest a faster, more dynamic cut"].map(item => <button key={item} onClick={() => announce("AI planning is not connected yet: " + item)}>{item}<ChevronRight size={14} /></button>)}</div><div className="ai-disabled-note"><Sparkles size={14} /> AI planner is not connected yet. No video is uploaded or processed.</div><div className="chat-input"><input disabled placeholder="Describe your edit..." aria-label="Describe your edit" /><button disabled aria-label="Send prompt"><Plus size={17} /></button></div></aside>
       </section>
 
       <footer className="statusbar"><div role="status" aria-live="polite"><span className="status-dot muted" /> {notice}</div><div><span>LOCAL-FIRST</span><span className="status-divider">|</span><span>CORE NOT CONNECTED</span><span className="status-divider">|</span><span>V1 UI SHELL</span></div></footer>
