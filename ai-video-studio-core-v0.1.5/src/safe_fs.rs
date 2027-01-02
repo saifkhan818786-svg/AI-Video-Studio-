@@ -281,7 +281,6 @@ fn external_media_open_reads_regular_files_and_rejects_directories() {
     assert!(open_external_read(selected_root.path().to_str().unwrap()).is_err());
 }
 
-
 #[cfg(windows)]
 #[test]
 fn external_media_open_rejects_windows_file_symlink_escape() {
