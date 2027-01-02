@@ -24,3 +24,22 @@
 .zoom-readout{min-width:30px;text-align:center;color:#cbd3e1;font-size:10px;font-variant-numeric:tabular-nums}
 
 .track-name-button{width:100%;text-align:left;background:transparent;border:0;font:inherit;cursor:pointer}.track-name-button:hover,.track-name-button.selected{background:#242b38}
+
+
+/* Mobile panel toggles: keep the controls visible and expose each panel as an overlay. */
+@media(max-width:680px){
+  .mobile-only{display:inline-flex!important}
+  .media-panel.mobile-panel-open,
+  .inspector.mobile-panel-open{
+    display:flex;
+    position:fixed;
+    top:68px;
+    bottom:26px;
+    z-index:20;
+    width:min(320px,88vw);
+    overflow:auto;
+    box-shadow:0 12px 36px #000b;
+  }
+  .media-panel.mobile-panel-open{left:0}
+  .inspector.mobile-panel-open{right:0}
+}
