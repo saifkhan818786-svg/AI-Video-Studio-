@@ -133,6 +133,14 @@ function App() {
     if (result) await refresh();
   };
 
+  const renameSelectedTrack = async () => {
+    if (!selected || selected.kind !== "track") return;
+    const name = String((document.getElementById("track-name") as HTMLInputElement | null)?.value ?? "").trim();
+    if (!name) { setError("Track name cannot be empty."); return; }
+    const result = await run<Receipt>("Track renamed", () => invoke<Receipt>("rename_track", { trackId: selected.id, name }));
+    if (result) await refresh();
+  };
+
   const history = async (direction: "undo" | "redo") => {
     const result = await run<Receipt>(direction === "undo" ? "Undo complete" : "Redo complete", () => invoke<Receipt>(direction === "undo" ? "undo_project" : "redo_project"));
     if (result) await refresh();
@@ -263,7 +271,11 @@ function App() {
             <button className="primary-wide" onClick={() => void applyTrim()} disabled={busy}>Apply trim</button>
             <button className="secondary-wide" onClick={() => void splitSelected()} disabled={busy || playheadFrame <= (selected.startFrame ?? 0) || playheadFrame >= (selected.startFrame ?? 0) + Math.max(1, (selected.sourceOutFrame ?? 0) - (selected.sourceInFrame ?? 0))}><Scissors size={15} /> Split at playhead</button>
             <small>Edits are committed through the Rust journal and can be undone.</small>
-          </div> : <div className="inspector-content"><b>{selected.kind === "asset" ? "Media asset" : "Track"}</b><p>{selected.name ?? selected.id}</p>{selected.kind === "asset" && <span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span>}</div>}
+          </div> : selected.kind === "track" ?
+          <div className="inspector-content"><b>Track properties</b>
+            <label>Track name<input id="track-name" type="text" maxLength={200} defaultValue={selected.name ?? ""} key={selected.id + "-" + selected.name} /></label>
+            <button className="primary-wide" onClick={() => void renameSelectedTrack()} disabled={busy}>Rename track</button>
+          </div> : <div className="inspector-content"><b>Media asset</b><p>{selected.name ?? selected.id}</p><span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span></div>}
       </aside>
     </section>
     <footer className="statusbar"><span className={project ? "status-dot good" : "status-dot"} /> <span role="status" aria-live="polite">{notice}</span><span className="status-right">{project ? "LOCAL PROJECT · SQLITE AUTHORITATIVE" : "NO PROJECT"}{busy ? " · WORKING…" : ""}</span></footer>
