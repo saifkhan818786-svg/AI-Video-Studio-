@@ -184,7 +184,7 @@ function App() {
         <button onClick={createProject} disabled={busy}><FilePlus2 size={16} /> New</button>
         <button onClick={openProject} disabled={busy}><FolderOpen size={16} /> Open</button>
         <button onClick={importMedia} disabled={!project || busy}><Import size={16} /> Import</button>
-        <button onClick={closeProject disabled={!project || busy}>Close</button>
+        <button onClick={closeProject} disabled={!project || busy}>Close</button>
         <button onClick={makeBackup} disabled={!project || busy}><HardDriveDownload size={16} /> Backup</button>
         <button onClick={restoreBackup} disabled={!!project || busy}>Restore</button>
         <button className="ai-button" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
