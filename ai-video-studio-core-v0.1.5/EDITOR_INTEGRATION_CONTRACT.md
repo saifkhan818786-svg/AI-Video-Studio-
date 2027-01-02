@@ -1,0 +1,143 @@
+# Editor Integration Contract (Core v0.1.5)
+
+Status: implementation-facing contract for the first Tauri/UI adapter. This
+document describes the existing Rust API and the read-only history queries
+added for editor controls. It does not claim that a Tauri bridge exists.
+
+## Authority and ownership
+
+- The `.avs` SQLite database is the only authoritative project state.
+- Rust `Store` owns project reads, mutations, revision checks, history, backup,
+  restore, and media-path validation.
+- React/UI code must not open SQLite, write project files, or calculate timeline
+  ticks independently.
+- The UI may keep temporary interaction state (selection, drag preview, panel
+  visibility), but committed project state must come from Rust snapshots.
+- Do not introduce a parallel authoritative JSON project file.
+
+## Project lifecycle
+
+Use these Rust operations through a future Tauri command adapter:
+
+- `Store::create(path, name, ProjectConfig)` creates a new `.avs` project.
+- `Store::open(path)` opens an existing project and acquires its exclusive
+  project lock. A second writer must receive the project-in-use error.
+- `Store::info()` returns project identity, name, revision, ID allocator state,
+  and clean-shutdown state.
+- `Store::close(self)` marks clean shutdown and releases the project lock.
+- `Store::backup_to(destination)` creates a validated new-destination backup.
+- `Store::restore_from(backup, destination)` restores to a new destination;
+  it must not overwrite an existing project.
+
+The UI must not keep a long-lived writable project connection outside the Rust
+application state. Tauri setup/teardown must own the Store lifecycle.
+
+## Read APIs
+
+- `get_entity(&EntityId)` returns one optional immutable entity snapshot.
+- `list_entities(Option<EntityKind>)` returns a stable ordered snapshot; use
+  `Track`, `Clip`, or `Asset` filters when populating timeline/media-bin views.
+- `media_availability(&EntityId)` reports `Online`, `Missing`,
+  `Inaccessible`, or `Unresolved` without changing the project revision.
+- `next_undo_revision()` returns the exact next editable journal revision for
+  Undo, or `None`.
+- `next_redo_revision()` returns the exact next editable journal revision for
+  Redo, or `None`.
+
+The history target queries are read-only. Pair the returned target revision with
+`Store::info().revision` when calling Undo/Redo. A stale target or revision
+must be handled as a history/revision conflict; refresh state instead of
+guessing another target.
+
+## Mutation protocol
+
+All committed timeline/entity edits go through `Store::execute(&CommandBatch)`.
+
+A command batch contains:
+
+- a unique transaction ID (maximum 64 ASCII alphanumeric or `._:-` characters);
+- `expected_revision`, copied from the latest `ProjectInfo.revision`;
+- `origin` (`Ui`, `Ai`, or `System`);
+- a short label;
+- one or more typed commands.
+
+The core validates the expected revision, applies the batch in an immediate
+SQLite transaction, records the journal entry, and advances the project
+revision. Use a new transaction ID for a new user action. Retry an uncertain
+request only with the identical transaction ID and identical request data;
+reusing an ID with different data is an idempotency conflict.
+
+Supported command families include:
+
+- create/rename track;
+- create asset;
+- create clip from an asset;
+- move, trim, and split clip;
+- set or clear an asset media locator;
+- delete an entity.
+
+Use `dry_run` for a non-committing preview. A dry run rolls back and must not
+advance the revision or write history.
+
+## Timeline time contract
+
+- Timebase: `141,120,000` integer ticks per second.
+- Persisted timeline positions and durations are integer `i64` ticks.
+- Rational conversions use checked integer arithmetic and `i128` intermediates.
+- Supported sequence rates are the exact eight rates defined in
+  `src/time.rs`; unsupported rates must be rejected.
+- Never use JavaScript floating-point seconds as authoritative timeline values.
+- If the UI displays seconds or frame labels, derive them from integer ticks and
+  the project's validated frame rate. Send integer ticks back to Rust.
+- Rust owns all frame/tick conversion and rounding rules.
+
+## Serialization boundary for Tauri
+
+The current public model is not a ready-made Tauri wire schema:
+
+- `Command` and `CommandBatch` implement Serde serialization.
+- `ProjectConfig`, `ProjectInfo`, `EntitySnapshot`, `CommandReceipt`,
+  `Preview`, and `MediaAvailability` are Rust domain types, not all of which
+  derive Serde traits.
+- `EntitySnapshot.data_json` is canonical JSON text and must be treated as
+  opaque project data by the UI.
+
+The Tauri layer must define explicit request/response DTOs and map them to/from
+these core types. Do not add Serde derives to domain types merely to make the
+frontend compile without reviewing the public contract. Keep filesystem paths
+and Store handles inside Rust; expose only the minimum necessary result fields.
+
+## Error handling
+
+The adapter must preserve distinguishable core failures, at minimum:
+
+- invalid command/configuration or unsupported rate;
+- project not found, already in use, wrong application ID, unsupported schema,
+  or corrupt project;
+- revision conflict and history conflict;
+- idempotency conflict and uncertain transaction outcome;
+- media missing/inaccessible/unresolved;
+- backup/restore publication and durability errors.
+
+Do not turn every error into a generic success-shaped response. For
+`PublishedButNotDurable`, the destination file already exists; the UI must
+show its path and must not blindly retry as though nothing was published.
+
+## Undo/Redo UI protocol
+
+1. Read `ProjectInfo.revision`, `next_undo_revision`, and
+   `next_redo_revision`.
+2. Enable Undo only when the undo target is `Some(revision)`; enable Redo only
+   when the redo target is `Some(revision)`.
+3. Send the selected target and the same observed current revision to
+   `undo` or `redo`, with a fresh transaction ID.
+4. After success, refresh project info, entities, and both history targets.
+5. On revision/history conflict, refresh state and explain that the project
+   changed; do not retry with a guessed revision.
+
+## Explicit non-goals of this contract
+
+This core does not yet provide media probing, thumbnail/waveform generation,
+proxy generation, playback/preview, rendering/export, colour grading,
+transitions, or a Tauri bridge. Those must be implemented and verified as
+separate work; the UI must not imply they are available before then.
