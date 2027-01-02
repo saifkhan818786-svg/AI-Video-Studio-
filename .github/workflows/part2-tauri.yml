@@ -34,9 +34,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
@@ -133,8 +130,12 @@ jobs:
           npm install --package-lock-only --ignore-scripts
       - name: Install frontend dependencies
         run: npm ci
-      - name: Install Selenium client
-        run: python -m pip install selenium==4.38.0
+      - name: Install and audit isolated Selenium client
+        run: |
+          node -e "require('node:fs').rmSync('e2e/package-lock.json', { force: true })"
+          npm --prefix e2e install --package-lock-only --ignore-scripts
+          npm --prefix e2e ci
+          npm --prefix e2e audit --audit-level=high
       - name: Install official Tauri WebDriver
         run: cargo install tauri-driver --version 2.0.6 --locked
       - name: Build debug Tauri desktop application
@@ -151,7 +152,7 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" artifacts
           chmod 700 "$XDG_RUNTIME_DIR"
           printf 'AI Video Studio native GUI fixture\n' > "$AVS_E2E_MEDIA"
-          dbus-run-session -- xvfb-run -a python e2e/desktop_acceptance.py
+          xvfb-run -a dbus-run-session -- node e2e/desktop_acceptance.mjs
       - name: Upload native GUI screenshots and driver logs
         if: always()
         uses: actions/upload-artifact@v4
