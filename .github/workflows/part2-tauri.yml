@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +54,8 @@ jobs:
           components: rustfmt, clippy
       - name: Install frontend dependencies
         run: npm install
+      - name: Frontend security audit
+        run: npm audit --audit-level=high
       - name: Frontend production build
         run: npm run build
       - name: Core SQL and schema regression checks
