@@ -2,7 +2,8 @@ use crate::error::{CoreError, Result};
 use crate::json::{canonical_json, parse_strict_json};
 use crate::model::{
     Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
-    EntitySnapshot, Preview, ProjectConfig, ProjectInfo,
+    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig,
+    ProjectInfo,
 };
 use crate::time::{FrameRate, Ticks, MAX_TICKS};
 use fs2::FileExt;
@@ -210,6 +211,18 @@ impl Store {
         Ok(snapshots)
     }
 
+    /// Inspect an asset's current locator without changing project state.
+    pub fn media_availability(&self, asset_id: &EntityId) -> Result<MediaAvailability> {
+        validate_entity_id(asset_id)?;
+        let entity = require_entity(&self.connection, asset_id, "asset")?;
+        let data = parse_strict_json(&entity.data_json)?;
+        let Some(value) = data.get("media_location") else {
+            return Ok(MediaAvailability::Unresolved);
+        };
+        let location: MediaLocation = serde_json::from_value(value.clone())?;
+        Ok(inspect_media_location(&self.path, &location))
+    }
+
     pub fn execute(&mut self, batch: &CommandBatch) -> Result<CommandReceipt> {
         validate_batch(batch)?;
         let commands_json = canonical_json(&batch.commands)?;
@@ -228,7 +241,7 @@ impl Store {
                 return Ok(receipt);
             }
             check_revision(&self.connection, batch.expected_revision)?;
-            let before = apply_commands(&self.connection, &batch.commands)?;
+            let before = apply_commands(&self.connection, &self.path, &batch.commands)?;
             let changes = fold_changes(&self.connection, before)?;
             if changes.is_empty() {
                 return Err(CoreError::NothingChanged);
@@ -268,7 +281,7 @@ impl Store {
         begin_immediate(&self.connection)?;
         let outcome = (|| {
             check_revision(&self.connection, batch.expected_revision)?;
-            let before = apply_commands(&self.connection, &batch.commands)?;
+            let before = apply_commands(&self.connection, &self.path, &batch.commands)?;
             let changes = fold_changes(&self.connection, before)?;
             if changes.is_empty() {
                 return Err(CoreError::NothingChanged);
@@ -766,6 +779,11 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
                     return Err(CoreError::InvalidTime);
                 }
             }
+            Command::SetAssetLocation { asset_id, location } => {
+                validate_entity_id(asset_id)?;
+                validate_media_location_syntax(location)?;
+            }
+            Command::ClearAssetLocation { asset_id } => validate_entity_id(asset_id)?,
             Command::DeleteEntity { entity_id } => validate_entity_id(entity_id)?,
         }
     }
@@ -842,6 +860,7 @@ fn check_revision(connection: &Connection, expected: i64) -> Result<()> {
 
 fn apply_commands(
     connection: &Connection,
+    project_path: &Path,
     commands: &[Command],
 ) -> Result<BTreeMap<String, Option<EntityRecord>>> {
     let mut before = BTreeMap::new();
@@ -990,6 +1009,25 @@ fn apply_commands(
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
+            Command::SetAssetLocation { asset_id, location } => {
+                let mut entity = require_entity(connection, asset_id, "asset")?;
+                validate_media_location_file(project_path, location)?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                data.as_object_mut()
+                    .ok_or(CoreError::CorruptProject)?
+                    .insert("media_location".into(), serde_json::to_value(location)?);
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+            }
+            Command::ClearAssetLocation { asset_id } => {
+                let mut entity = require_entity(connection, asset_id, "asset")?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                data.as_object_mut()
+                    .ok_or(CoreError::CorruptProject)?
+                    .remove("media_location");
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+            }
             Command::DeleteEntity { entity_id } => {
                 if load_entity(connection, &entity_id.0)?.is_none() {
                     return Err(CoreError::EntityNotFound(entity_id.0.clone()));
@@ -1088,6 +1126,9 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::CreateAsset { asset } => Some(&asset.id),
         Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
         Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
+        Command::SetAssetLocation { asset_id, .. } | Command::ClearAssetLocation { asset_id } => {
+            Some(asset_id)
+        }
         Command::DeleteEntity { entity_id } => Some(entity_id),
     }
 }
@@ -1259,6 +1300,84 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
         }
     }
     Ok(())
+}
+
+fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
+    let path = location.path.as_str();
+    if path.is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
+        return Err(CoreError::InvalidCommand("invalid media path".into()));
+    }
+    match location.kind {
+        MediaLocationKind::ProjectRelative => {
+            let parsed = Path::new(path);
+            if parsed.is_absolute()
+                || parsed.components().any(|component| {
+                    matches!(
+                        component,
+                        std::path::Component::ParentDir
+                            | std::path::Component::RootDir
+                            | std::path::Component::Prefix(_)
+                    )
+                })
+            {
+                return Err(CoreError::InvalidCommand(
+                    "project-relative media path must stay inside the project folder".into(),
+                ));
+            }
+        }
+        MediaLocationKind::ExternalAbsolute => {
+            if !Path::new(path).is_absolute() {
+                return Err(CoreError::InvalidCommand(
+                    "external media path must be absolute on this platform".into(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<PathBuf> {
+    validate_media_location_syntax(location)?;
+    let candidate = match location.kind {
+        MediaLocationKind::ProjectRelative => {
+            let root = project_path.parent().unwrap_or_else(|| Path::new("."));
+            root.join(&location.path)
+        }
+        MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
+    };
+    let canonical = fs::canonicalize(&candidate)?;
+    if location.kind == MediaLocationKind::ProjectRelative {
+        let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
+        if !canonical.starts_with(root) {
+            return Err(CoreError::InvalidCommand(
+                "media path resolves outside the project folder".into(),
+            ));
+        }
+    }
+    let metadata = fs::metadata(&canonical)?;
+    if !metadata.is_file() {
+        return Err(CoreError::InvalidCommand(
+            "media path must point to a regular file".into(),
+        ));
+    }
+    Ok(canonical)
+}
+
+fn validate_media_location_file(project_path: &Path, location: &MediaLocation) -> Result<()> {
+    resolve_media_location(project_path, location).map(|_| ())
+}
+
+fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> MediaAvailability {
+    if validate_media_location_syntax(location).is_err() {
+        return MediaAvailability::Inaccessible;
+    }
+    match resolve_media_location(project_path, location) {
+        Ok(_) => MediaAvailability::Online,
+        Err(CoreError::Io(error)) if error.kind() == ErrorKind::NotFound => {
+            MediaAvailability::Missing
+        }
+        Err(_) => MediaAvailability::Inaccessible,
+    }
 }
 
 fn now_ms() -> Result<i64> {

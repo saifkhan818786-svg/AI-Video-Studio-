@@ -10,6 +10,7 @@ pub use error::{CoreError, Result};
 pub use json::{canonical_json, parse_strict_json};
 pub use model::{
     Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
-    EntitySnapshot, Preview, ProjectConfig, ProjectInfo,
+    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, Preview, ProjectConfig,
+    ProjectInfo,
 };
 pub use store::Store;

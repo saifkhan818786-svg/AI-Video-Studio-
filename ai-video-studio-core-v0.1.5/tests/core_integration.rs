@@ -1,6 +1,6 @@
 use avs_core::{
     Command, CommandBatch, CommandOrigin, CoreError, EntityDraft, EntityId, EntityKind,
-    ProjectConfig, Store,
+    MediaAvailability, MediaLocation, MediaLocationKind, ProjectConfig, Store,
 };
 use rusqlite::Connection;
 use tempfile::tempdir;
@@ -21,6 +21,185 @@ fn batch(tx: &str, expected_revision: i64, commands: Vec<Command>) -> CommandBat
         label: "integration edit".to_owned(),
         commands,
     }
+}
+
+#[test]
+fn asset_media_location_is_relinkable_undoable_and_reports_missing_files() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("media-project.avs");
+    let first_media = temp.path().join("first.mp4");
+    let second_media = temp.path().join("second.mp4");
+    std::fs::write(&first_media, b"first media").unwrap();
+    std::fs::write(&second_media, b"second media").unwrap();
+
+    let mut store = Store::create(&path, "Media paths", config()).unwrap();
+    store
+        .execute(&batch(
+            "media-asset",
+            0,
+            vec![Command::CreateAssetAuto {
+                name: "Camera original".into(),
+            }],
+        ))
+        .unwrap();
+    let asset_id = EntityId("e1".into());
+
+    let first_location = MediaLocation {
+        kind: MediaLocationKind::ProjectRelative,
+        path: "first.mp4".into(),
+    };
+    let set_first = batch(
+        "media-set-first",
+        1,
+        vec![Command::SetAssetLocation {
+            asset_id: asset_id.clone(),
+            location: first_location.clone(),
+        }],
+    );
+    store.execute(&set_first).unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Online
+    );
+    assert!(store.execute(&set_first).unwrap().replayed);
+
+    let second_location = MediaLocation {
+        kind: MediaLocationKind::ProjectRelative,
+        path: "second.mp4".into(),
+    };
+    store
+        .execute(&batch(
+            "media-relink",
+            2,
+            vec![Command::SetAssetLocation {
+                asset_id: asset_id.clone(),
+                location: second_location,
+            }],
+        ))
+        .unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Online
+    );
+
+    std::fs::remove_file(&second_media).unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Missing
+    );
+
+    store
+        .undo(3, 3, "media-undo-relink", CommandOrigin::Ui, "Undo relink")
+        .unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Online
+    );
+    store
+        .undo(
+            2,
+            4,
+            "media-undo-location",
+            CommandOrigin::Ui,
+            "Undo media location",
+        )
+        .unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Unresolved
+    );
+    store
+        .redo(
+            2,
+            5,
+            "media-redo-location",
+            CommandOrigin::Ui,
+            "Redo media location",
+        )
+        .unwrap();
+    assert_eq!(
+        store.media_availability(&asset_id).unwrap(),
+        MediaAvailability::Online
+    );
+    store.close().unwrap();
+}
+
+#[test]
+fn project_relative_media_paths_reject_parent_traversal_without_revision_change() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("safe-project.avs");
+    std::fs::write(temp.path().join("safe.mp4"), b"safe").unwrap();
+    std::fs::write(
+        temp.path().parent().unwrap().join("outside.mp4"),
+        b"outside",
+    )
+    .unwrap();
+    let mut store = Store::create(&path, "Safe paths", config()).unwrap();
+    store
+        .execute(&batch(
+            "safe-asset",
+            0,
+            vec![Command::CreateAssetAuto {
+                name: "Asset".into(),
+            }],
+        ))
+        .unwrap();
+
+    let result = store.execute(&batch(
+        "unsafe-relative",
+        1,
+        vec![Command::SetAssetLocation {
+            asset_id: EntityId("e1".into()),
+            location: MediaLocation {
+                kind: MediaLocationKind::ProjectRelative,
+                path: "../outside.mp4".into(),
+            },
+        }],
+    ));
+    assert!(matches!(result, Err(CoreError::InvalidCommand(_))));
+    assert_eq!(store.info().unwrap().revision, 1);
+    assert_eq!(
+        store.media_availability(&EntityId("e1".into())).unwrap(),
+        MediaAvailability::Unresolved
+    );
+    store.close().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn project_relative_media_symlinks_cannot_escape_the_project_folder() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("symlink-project.avs");
+    let outside = temp.path().parent().unwrap().join("outside-media.mp4");
+    std::fs::write(&outside, b"outside").unwrap();
+    symlink(&outside, temp.path().join("escape.mp4")).unwrap();
+
+    let mut store = Store::create(&path, "Symlink safety", config()).unwrap();
+    store
+        .execute(&batch(
+            "symlink-asset",
+            0,
+            vec![Command::CreateAssetAuto {
+                name: "Asset".into(),
+            }],
+        ))
+        .unwrap();
+    let result = store.execute(&batch(
+        "symlink-escape",
+        1,
+        vec![Command::SetAssetLocation {
+            asset_id: EntityId("e1".into()),
+            location: MediaLocation {
+                kind: MediaLocationKind::ProjectRelative,
+                path: "escape.mp4".into(),
+            },
+        }],
+    ));
+    assert!(matches!(result, Err(CoreError::InvalidCommand(_))));
+    assert_eq!(store.info().unwrap().revision, 1);
+    store.close().unwrap();
 }
 
 #[test]

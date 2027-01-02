@@ -57,6 +57,30 @@ pub struct EntityDraft {
     pub name: String,
 }
 
+/// A validated locator for an asset's original media file. Paths are locators, not asset IDs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaLocation {
+    pub kind: MediaLocationKind,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaLocationKind {
+    /// Relative to the directory containing the .avs project file.
+    ProjectRelative,
+    /// Absolute path on the current host platform.
+    ExternalAbsolute,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAvailability {
+    Online,
+    Missing,
+    Inaccessible,
+    Unresolved,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
@@ -112,6 +136,15 @@ pub enum Command {
         clip_id: EntityId,
         source_in_ticks: i64,
         source_out_ticks: i64,
+    },
+    /// Set or replace an asset's media locator. Filesystem validation is performed by Store.
+    SetAssetLocation {
+        asset_id: EntityId,
+        location: MediaLocation,
+    },
+    /// Clear an asset's media locator without deleting the asset or its clips.
+    ClearAssetLocation {
+        asset_id: EntityId,
     },
     DeleteEntity {
         entity_id: EntityId,
