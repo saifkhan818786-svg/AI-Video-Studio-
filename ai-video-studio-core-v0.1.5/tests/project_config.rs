@@ -12,6 +12,7 @@ fn project_configuration_round_trips_from_authoritative_database() {
 
     let store = Store::create(&path, "Config Test", expected).unwrap();
     assert_eq!(store.config().unwrap(), expected);
+    store.save().unwrap();
     store.close().unwrap();
 
     let reopened = Store::open(&path).unwrap();
