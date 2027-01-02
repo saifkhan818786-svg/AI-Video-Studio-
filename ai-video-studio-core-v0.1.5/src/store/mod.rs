@@ -1771,12 +1771,7 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
             })?;
         }
         MediaLocationKind::ExternalAbsolute => {
-            let file = fs::File::open(PathBuf::from(&location.path))?;
-            if !file.metadata()?.is_file() {
-                return Err(CoreError::InvalidCommand(
-                    "media path must point to a regular file".into(),
-                ));
-            }
+            let _file = crate::safe_fs::open_external_read(&location.path)?;
         }
     }
     Ok(())
