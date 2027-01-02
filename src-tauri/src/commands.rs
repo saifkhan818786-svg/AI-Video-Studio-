@@ -17,6 +17,16 @@ pub struct AppState {
     project: Mutex<Option<Store>>,
 }
 
+impl AppState {
+    pub fn close_on_exit(&self) {
+        if let Ok(mut guard) = self.project.lock() {
+            if let Some(store) = guard.take() {
+                let _ = store.close();
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectInfoDto {
