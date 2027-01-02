@@ -10,6 +10,7 @@ type Entity = { id: string; kind: "asset" | "track" | "clip"; parentId: string |
 type Snapshot = { info: ProjectInfo; config: ProjectConfig; entities: Entity[]; undoTarget: number | null; redoTarget: number | null };
 type Receipt = { transactionId: string; revision: number; affectedEntities: string[]; replayed: boolean };
 const FILTERS = [{ name: "AI Video Studio project", extensions: ["avs"] }];
+const MEDIA_FILTERS = [{ name: "Video, audio and images", extensions: ["mp4", "mov", "m4v", "mkv", "webm", "wav", "mp3", "m4a", "aac", "png", "jpg", "jpeg", "webp"] }];
 const withAvsExtension = (path: string) => path.toLowerCase().endsWith(".avs") ? path : path + ".avs";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
@@ -79,7 +80,7 @@ function App() {
   };
 
   const importMedia = async () => {
-    const paths = await open({ multiple: true, directory: false, filters: [{ name: "Video, audio and images", extensions: ["mp4","mov","m4v","mkv","webm","wav","mp3","m4a","aac","png","jpg","jpeg","webp"] }] });
+    const paths = await open({ multiple: true, directory: false, filters: MEDIA_FILTERS });
     if (!paths) return;
     const list = Array.isArray(paths) ? paths : [paths];
     await run("Media linked to this project", async () => {
@@ -91,6 +92,18 @@ function App() {
         await refresh();
       }
     });
+  };
+
+  const relinkSelectedAsset = async () => {
+    if (!selected || selected.kind !== "asset") return;
+    try {
+      const path = await open({ multiple: false, directory: false, filters: MEDIA_FILTERS });
+      if (typeof path !== "string") return;
+      const result = await run<Receipt>("Media relinked to the selected file", () => invoke<Receipt>("relink_media", { assetId: selected.id, path }));
+      if (result) await refresh();
+    } catch (cause) {
+      setError(errorText(cause));
+    }
   };
 
   const addTrack = async () => {
@@ -293,7 +306,7 @@ function App() {
           <div className="inspector-content"><b>Track properties</b>
             <label>Track name<input id="track-name" type="text" maxLength={200} defaultValue={selected.name ?? ""} key={selected.id + "-" + selected.name} /></label>
             <button className="primary-wide" onClick={() => void renameSelectedTrack()} disabled={busy}>Rename track</button>
-          </div> : <div className="inspector-content"><b>Media asset</b><p>{selected.name ?? selected.id}</p><span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span></div>}
+          </div> : <div className="inspector-content"><b>Media asset</b><p>{selected.name ?? selected.id}</p><span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span><button className="primary-wide" onClick={() => void relinkSelectedAsset()} disabled={busy}>Relink media file</button></div>}
       </aside>
     </section>
     <footer className="statusbar"><span className={project ? "status-dot good" : "status-dot"} /> <span role="status" aria-live="polite">{notice}</span><span className="status-right">{project ? "LOCAL PROJECT · SQLITE AUTHORITATIVE" : "NO PROJECT"}{busy ? " · WORKING…" : ""}</span></footer>
