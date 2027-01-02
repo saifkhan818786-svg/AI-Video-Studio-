@@ -81,9 +81,8 @@ async function main() {
       .usingServer("http://127.0.0.1:4444/")
       .build();
 
-    const wait = new (await import("selenium-webdriver")).WebDriverWait(driver, 20000);
     const heading = "header .project-heading h1";
-    await wait.until(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"));
+    await driver.wait(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"), 20000);
 
     // Create a real .avs project through the New button and native save dialog.
     await click("header .top-actions button:nth-of-type(1)");
