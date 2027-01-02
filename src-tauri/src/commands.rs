@@ -269,6 +269,21 @@ pub fn project_snapshot(state: State<'_, AppState>) -> Result<ProjectSnapshotDto
 }
 
 #[tauri::command]
+pub fn save_project(state: State<'_, AppState>) -> Result<ProjectInfoDto, String> {
+    let mut guard = project_lock(&state)?;
+    let store = require_store(&mut guard)?;
+    store.save().map_err(|e| e.to_string())?;
+    let info = store.info().map_err(|e| e.to_string())?;
+    Ok(ProjectInfoDto {
+        project_id: info.project_id,
+        name: info.name,
+        revision: info.revision,
+        next_id: info.next_id,
+        clean_shutdown: info.clean_shutdown,
+    })
+}
+
+#[tauri::command]
 pub fn create_track(state: State<'_, AppState>, name: String) -> Result<CommandReceiptDto, String> {
     let mut guard = project_lock(&state)?;
     execute(
