@@ -6,6 +6,7 @@ on:
       - "src/**"
       - "package.json"
       - "package-lock.json"
+      - ".gitignore"
       - "index.html"
       - "tsconfig.json"
       - "vite.config.ts"
@@ -17,6 +18,7 @@ on:
       - "src/**"
       - "package.json"
       - "package-lock.json"
+      - ".gitignore"
       - "index.html"
       - "tsconfig.json"
       - "vite.config.ts"
@@ -33,5 +35,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - run: npm install
+      - run: npm audit --audit-level=high
       - run: npm run build
