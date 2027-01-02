@@ -24,7 +24,9 @@ async function installDialogBridge() {
      const originalInvoke = internals.invoke.bind(internals);
      const savePaths = [arguments[0], arguments[2], arguments[3]];
      const openPaths = [arguments[1], arguments[0], arguments[2]];
+     window.__AVS_E2E_DIALOG_CALLS = [];
      internals.invoke = async (command, args, options) => {
+       window.__AVS_E2E_DIALOG_CALLS.push(command);
        if (command === "plugin:dialog|save") {
          const selected = savePaths.shift();
          if (!selected) throw new Error("Unexpected extra native save-dialog request");
@@ -45,6 +47,7 @@ async function installDialogBridge() {
 }
 
 async function click(selector) {
+  console.log("CLICK:", selector);
   const element = await driver.findElement(By.css(selector));
   // WebKitWebDriver currently lacks native element-click support; DOM click
   // through executeScript is supported by the official Tauri WebDriver bridge.
@@ -67,6 +70,7 @@ async function setValue(selector, value) {
 }
 
 async function waitText(selector, expected) {
+  console.log("WAIT:", selector, expected);
   await driver.wait(async () => {
     try {
       return (await driver.findElement(By.css(selector)).getText()).includes(expected);
@@ -103,7 +107,14 @@ async function main() {
       .build();
 
     const heading = "header .project-heading h1";
-    await driver.wait(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"), 20000);
+    console.log("STEP: WebDriver session ready; waiting for editor heading");
+    await driver.wait(async (d) => {
+      try {
+        return (await d.findElement(By.css(heading)).getText()) === "No project open";
+      } catch {
+        return false;
+      }
+    }, 20000, "Editor heading did not load");
     // Only native file-picker responses are stubbed. All project, media and edit
     // commands still execute through the real Tauri Rust IPC and SQLite store.
     console.log("STEP: install dialog bridge");
