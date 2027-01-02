@@ -106,31 +106,38 @@ async function main() {
     await driver.wait(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"), 20000);
     // Only native file-picker responses are stubbed. All project, media and edit
     // commands still execute through the real Tauri Rust IPC and SQLite store.
+    console.log("STEP: install dialog bridge");
     await installDialogBridge();
 
     // Create a real .avs project through the visible New button.
+    console.log("STEP: create project");
     await click("header .top-actions button:nth-of-type(1)");
     await waitText(heading, "avs-gui-e2e");
 
     // Import fixture media through the visible Import button.
+    console.log("STEP: import media");
     await click("header .top-actions button:nth-of-type(3)");
     await waitText(".asset-row", "acceptance-fixture.mp4");
 
     // Add a track/clip and trim from the Inspector.
+    console.log("STEP: add clip");
     await click('button[title="Add to timeline"]');
     const clip = 'button[title*="drag to move"]';
     await driver.wait(until.elementLocated(By.css(clip)), 20000);
     await click(clip);
     await setValue("#source-in-frame", 10);
     await setValue("#source-out-frame", 100);
+    console.log("STEP: trim clip or rename track");
     await click(".inspector-content button.primary-wide");
     await waitText(clip, "90f");
 
     // Exercise Rust-backed undo and redo.
+    console.log("STEP: undo redo");
     await click('button[aria-label="Undo (Ctrl+Z)"]');
     await click('button[aria-label="Redo (Ctrl+Shift+Z)"]');
 
     // Add and rename a second track.
+    console.log("STEP: add track");
     await click(".timeline-actions button:last-of-type");
     await driver.wait(async () => (await driver.findElements(By.css(".track-name-button"))).length === 2, 20000);
     await click(".track-name-button:nth-of-type(2)");
@@ -148,18 +155,23 @@ async function main() {
     await waitText(".zoom-readout", "30s");
 
     // Save and create a validated backup through the isolated file-picker response bridge.
+    console.log("STEP: save project");
     await click("header .top-actions button:nth-of-type(5)");
+    console.log("STEP: create backup");
     await click("header .top-actions button:nth-of-type(6)");
     await waitText(".statusbar", "Validated backup created");
 
     // Close and reopen the original SQLite-backed .avs project.
+    console.log("STEP: close project");
     await click("header .top-actions button:nth-of-type(4)");
+    console.log("STEP: reopen project");
     await click("header .top-actions button:nth-of-type(2)");
     await waitText(heading, "avs-gui-e2e");
     await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
 
     // Restore the validated backup to a separate destination.
     await click("header .top-actions button:nth-of-type(4)");
+    console.log("STEP: restore backup");
     await click("header .top-actions button:nth-of-type(7)");
     await waitText(heading, "avs-gui-e2e");
     await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
