@@ -56,11 +56,20 @@ async function click(selector) {
     element,
   );
   assert.equal(point.disabled, false, `Cannot click disabled control: ${selector}`);
-  for (const args of [["mousemove", "--sync", String(point.x), String(point.y)], ["click", "1"]]) {
-    const result = spawnSync("xdotool", args, { stdio: "inherit" });
-    if (result.status !== 0) throw new Error(`xdotool failed for ${selector}: ${args.join(" ")}`);
-  }
-  await sleep(250);
+  const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", "AI Video Studio"], { encoding: "utf8" });
+  if (found.status !== 0 || !found.stdout.trim()) throw new Error("Could not locate the AI Video Studio X11 window");
+  const windowId = found.stdout.trim().split("\n").at(-1);
+  const geometry = spawnSync("xdotool", ["getwindowgeometry", "--shell", windowId], { encoding: "utf8" });
+  if (geometry.status !== 0) throw new Error("Could not read the editor window geometry");
+  const originX = Number(geometry.stdout.match(/^X=(\\d+)/m)?.[1] || 0);
+  const originY = Number(geometry.stdout.match(/^Y=(\\d+)/m)?.[1] || 0);
+  const focus = spawnSync("xdotool", ["windowfocus", "--sync", windowId], { stdio: "inherit" });
+  if (focus.status !== 0) throw new Error("Could not focus the AI Video Studio window");
+  const move = spawnSync("xdotool", ["mousemove", "--sync", String(originX + point.x), String(originY + point.y)], { stdio: "inherit" });
+  if (move.status !== 0) throw new Error("Could not move the X11 pointer");
+  const pressed = spawnSync("xdotool", ["click", "1"], { stdio: "inherit" });
+  if (pressed.status !== 0) throw new Error("Could not click the X11 pointer");
+  await sleep(300);
 }
 
 async function setValue(selector, value) {
