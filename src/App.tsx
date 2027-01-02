@@ -111,6 +111,7 @@ function App() {
   };
 
   const moveClip = async (clip: Entity, trackId: string, startFrame: number) => {
+    if (busy) return null;
     const result = await run<Receipt>("Clip moved", () => invoke<Receipt>("move_clip", { clipId: clip.id, trackId, startFrame: Math.max(0, startFrame) }));
     // The inspector edits optimistically; always reload Rust's authoritative
     // snapshot so rejected moves cannot leave a false position on screen.
@@ -182,6 +183,7 @@ function App() {
 
   const handleDrop = (event: DragEvent<HTMLDivElement>, trackId: string) => {
     event.preventDefault();
+    if (busy) return;
     const clipId = event.dataTransfer.getData("application/x-avs-clip");
     const clip = clips.find(item => item.id === clipId);
     if (!clip) return;
