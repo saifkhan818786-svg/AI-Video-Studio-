@@ -31,6 +31,10 @@ function App() {
   const selected = project?.entities.find(item => item.id === selectedId) ?? null;
   const timelineFrames = project ? Math.max(1, Math.round((project.config.fpsNum / project.config.fpsDen) * timelineSeconds)) : Math.round(25 * timelineSeconds);
 
+  useEffect(() => {
+    setPlayheadFrame(value => Math.min(value, timelineFrames));
+  }, [timelineFrames]);
+
   const run = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T | null> => {
     setBusy(true); setError("");
     try { const result = await action(); setNotice(label); return result; }
