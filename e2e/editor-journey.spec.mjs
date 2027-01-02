@@ -23,11 +23,11 @@ describe("AI Video Studio interactive desktop acceptance", () => {
     await expect(projectHeading).toHaveText("No project open");
 
     // New project and native file-picker bridge.
-    await $("header .top-actions button*=New").click();
+    await $("header .top-actions button:nth-of-type(1)").click();
     await expect(projectHeading).toHaveText("avs-gui-e2e");
 
     // Import a real fixture file through the app's native dialog plugin.
-    await $("header .top-actions button*=Import").click();
+    await $("header .top-actions button:nth-of-type(3)").click();
     const assetRow = await $(".asset-row");
     await assetRow.waitForDisplayed();
     assert.match(await assetRow.getText(), /acceptance-fixture\.mp4/);
@@ -41,8 +41,8 @@ describe("AI Video Studio interactive desktop acceptance", () => {
     // Trim from the Inspector and verify the timeline reflects the new duration.
     await $("#source-in-frame").setValue("10");
     await $("#source-out-frame").setValue("100");
-    await $('button*=Apply trim').click();
-    await expect(clip).toHaveText(expect.stringContaining("90f"));
+    await $('.inspector-content button.primary-wide').click();
+    assert.match(await (await $('button[title*="drag to move"]')).getText(), /90f/);
 
     // Exercise history controls against the Rust-backed project journal.
     const undo = await $('button[aria-label="Undo (Ctrl+Z)"]');
@@ -51,13 +51,13 @@ describe("AI Video Studio interactive desktop acceptance", () => {
     await redo.click();
 
     // Add and rename a second track through the Inspector.
-    await $('header .timeline-actions button*=Track').click();
+    await $('.timeline-actions button:last-of-type').click();
     const trackButtons = await $$(".track-name-button");
     assert.equal(trackButtons.length, 2);
     await trackButtons[1].click();
     await $("#track-name").setValue("Audio Guide");
-    await $('button*=Rename track').click();
-    assert.match(await trackButtons[1].getText(), /Audio Guide/);
+    await $('.inspector-content button.primary-wide').click();
+    assert.match(await (await $(".track-name-button"))[1].getText(), /Audio Guide/);
 
     // Verify the AI panel placeholder and timeline zoom controls remain interactive.
     await $('header .top-actions button*=AI Board').click();
