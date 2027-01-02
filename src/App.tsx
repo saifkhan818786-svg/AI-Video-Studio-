@@ -78,21 +78,21 @@ function App() {
   };
 
   const addTrack = async () => {
-    const result = await run<Receipt>("Track created", () => invoke("create_track", { name: "Video " + (tracks.length + 1) }));
+    const result = await run<Receipt>("Track created", () => invoke<Receipt>("create_track", { name: "Video " + (tracks.length + 1) }));
     if (result) await refresh();
   };
 
   const addToTimeline = async (asset: Entity) => {
     let availableTracks = tracks;
     if (!availableTracks.length) {
-      const created = await run<Receipt>("Track created", () => invoke("create_track", { name: "Video 1" }));
+      const created = await run<Receipt>("Track created", () => invoke<Receipt>("create_track", { name: "Video 1" }));
       if (!created) return;
       const fresh = await refresh();
       availableTracks = fresh.entities.filter(item => item.kind === "track");
     }
     const track = availableTracks[0];
     const endFrame = clips.reduce((end, clip) => clip.parentId === track.id ? Math.max(end, (clip.startFrame ?? 0) + Math.max(1, (clip.sourceOutFrame ?? 0) - (clip.sourceInFrame ?? 0))) : end, 0);
-    const result = await run<Receipt>("Clip added to timeline", () => invoke("create_clip", {
+    const result = await run<Receipt>("Clip added to timeline", () => invoke<Receipt>("create_clip", {
       trackId: track.id, assetId: asset.id, startFrame: endFrame,
       sourceInFrame: 0, sourceOutFrame: Math.max(1, clipDurationFrames)
     }));
@@ -100,7 +100,7 @@ function App() {
   };
 
   const moveClip = async (clip: Entity, trackId: string, startFrame: number) => {
-    const result = await run<Receipt>("Clip moved", () => invoke("move_clip", { clipId: clip.id, trackId, startFrame: Math.max(0, startFrame) }));
+    const result = await run<Receipt>("Clip moved", () => invoke<Receipt>("move_clip", { clipId: clip.id, trackId, startFrame: Math.max(0, startFrame) }));
     if (result) await refresh();
   };
 
@@ -109,18 +109,18 @@ function App() {
     const sourceInFrame = Number((document.getElementById("source-in-frame") as HTMLInputElement | null)?.value);
     const sourceOutFrame = Number((document.getElementById("source-out-frame") as HTMLInputElement | null)?.value);
     if (!Number.isSafeInteger(sourceInFrame) || !Number.isSafeInteger(sourceOutFrame)) { setError("Trim values must be whole frame numbers."); return; }
-    const result = await run<Receipt>("Clip trim saved", () => invoke("trim_clip", { clipId: selected.id, sourceInFrame, sourceOutFrame }));
+    const result = await run<Receipt>("Clip trim saved", () => invoke<Receipt>("trim_clip", { clipId: selected.id, sourceInFrame, sourceOutFrame }));
     if (result) await refresh();
   };
 
   const splitSelected = async () => {
     if (!selected || selected.kind !== "clip") return;
-    const result = await run<Receipt>("Clip split", () => invoke("split_clip", { clipId: selected.id, splitAtFrame: playheadFrame }));
+    const result = await run<Receipt>("Clip split", () => invoke<Receipt>("split_clip", { clipId: selected.id, splitAtFrame: playheadFrame }));
     if (result) await refresh();
   };
 
   const history = async (direction: "undo" | "redo") => {
-    const result = await run<Receipt>(direction === "undo" ? "Undo complete" : "Redo complete", () => invoke(direction === "undo" ? "undo_project" : "redo_project"));
+    const result = await run<Receipt>(direction === "undo" ? "Undo complete" : "Redo complete", () => invoke<Receipt>(direction === "undo" ? "undo_project" : "redo_project"));
     if (result) await refresh();
   };
 
