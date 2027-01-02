@@ -298,3 +298,40 @@ fn external_media_open_rejects_windows_file_symlink_escape() {
     let path = selected_root.path().join("escape.mov");
     assert!(open_external_read(path.to_str().unwrap()).is_err());
 }
+
+
+#[cfg(unix)]
+#[test]
+fn external_media_open_permits_symlink_target_inside_selected_parent() {
+    use std::os::unix::fs::symlink;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let target = selected_root.path().join("target.mov");
+    std::fs::write(&target, b"inside").unwrap();
+    symlink(&target, selected_root.path().join("alias.mov")).unwrap();
+
+    let path = selected_root.path().join("alias.mov");
+    let mut file = open_external_read(path.to_str().unwrap()).unwrap();
+    let mut contents = Vec::new();
+    use std::io::Read;
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"inside");
+}
+
+#[cfg(windows)]
+#[test]
+fn external_media_open_permits_windows_file_symlink_inside_selected_parent() {
+    use std::os::windows::fs::symlink_file;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let target = selected_root.path().join("target.mov");
+    std::fs::write(&target, b"inside").unwrap();
+    symlink_file(&target, selected_root.path().join("alias.mov")).unwrap();
+
+    let path = selected_root.path().join("alias.mov");
+    let mut file = open_external_read(path.to_str().unwrap()).unwrap();
+    let mut contents = Vec::new();
+    use std::io::Read;
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"inside");
+}
