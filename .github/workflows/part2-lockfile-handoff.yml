@@ -18,6 +18,12 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout the exact PR head without running its code
+        uses: actions/checkout@v4
+        with:
+          ref: feature/part2-tauri-rust-integration
+          fetch-depth: 0
+
       - name: Download lockfile artifact from the completed CI run
         uses: actions/download-artifact@v4
         with:
@@ -60,12 +66,6 @@ jobs:
           }
           console.log('Validated lockfile entries:', Object.keys(lock.packages).length);
           NODE
-
-      - name: Checkout the exact PR head without running its code
-        uses: actions/checkout@v4
-        with:
-          ref: feature/part2-tauri-rust-integration
-          fetch-depth: 0
 
       - name: Ensure artifact belongs to the current branch head
         env:
