@@ -42,8 +42,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.85.1
         with:
           components: rustfmt, clippy
-      - name: Install frontend dependencies
-        run: npm install
+      - name: Generate reproducible frontend lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install frontend dependencies from lockfile
+        run: npm ci
+      - name: Upload generated frontend lockfile for repository commit
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: part2-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Frontend security audit
         run: npm audit --audit-level=high
       - name: Frontend production build
