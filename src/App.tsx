@@ -253,9 +253,9 @@ function App() {
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
               <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.min(1000000, Math.max(1, Math.floor(Number(event.target.value) || 1))))} /></label>
-              <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setTimelineSeconds(value => Math.min(120, value + 5))} disabled={timelineSeconds >= 120}><Plus size={15} /></button>
+              <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setTimelineSeconds(value => Math.min(120, value + 5))} disabled={timelineSeconds >= 120}><Minus size={15} /></button>
               <span className="zoom-readout" aria-live="polite">{timelineSeconds}s</span>
-              <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setTimelineSeconds(value => Math.max(5, value - 5))} disabled={timelineSeconds <= 5}><Minus size={15} /></button>
+              <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setTimelineSeconds(value => Math.max(5, value - 5))} disabled={timelineSeconds <= 5}><Plus size={15} /></button>
               <button type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
               <button type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
               <button onClick={addTrack} disabled={!project || busy}><Plus size={15} /> Track</button>
