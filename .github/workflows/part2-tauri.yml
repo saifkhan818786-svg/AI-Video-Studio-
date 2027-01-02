@@ -53,6 +53,16 @@ jobs:
         run: npm install
       - name: Frontend production build
         run: npm run build
+      - name: Core Rust formatting
+        run: cargo fmt --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml -- --check
+      - name: Core Rust Clippy
+        run: cargo clippy --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets -- -D warnings
+      - name: Core Rust check
+        run: cargo check --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
+      - name: Core Rust tests
+        run: cargo test --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
+      - name: Core Rust build
+        run: cargo build --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
       - name: Rust formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - name: Rust Clippy
