@@ -11,6 +11,7 @@ type Snapshot = { info: ProjectInfo; config: ProjectConfig; entities: Entity[]; 
 type Receipt = { transactionId: string; revision: number; affectedEntities: string[]; replayed: boolean };
 const TIMELINE_FRAMES = 750;
 const FILTERS = [{ name: "AI Video Studio project", extensions: ["avs"] }];
+const withAvsExtension = (path: string) => path.toLowerCase().endsWith(".avs") ? path : path + ".avs";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function App() {
@@ -125,7 +126,7 @@ function App() {
   const makeBackup = async () => {
     if (!project) return;
     const destination = await save({ defaultPath: project.info.name + "-backup.avs", filters: FILTERS });
-    if (destination) await run("Validated backup created", () => invoke("backup_project", { destination }));
+    if (destination) await run("Validated backup created", () => invoke("backup_project", { destination: withAvsExtension(destination) }));
   };
 
   const restoreBackup = async () => {
@@ -134,7 +135,7 @@ function App() {
     const destination = await save({ defaultPath: "Restored Project.avs", filters: FILTERS });
     if (!destination) return;
     await run("Backup restored and opened", async () => {
-      const result = await invoke<Snapshot>("restore_project", { backup, destination });
+      const result = await invoke<Snapshot>("restore_project", { backup, destination: withAvsExtension(destination) });
       setProject(result); setSelectedId(null);
     });
   };
@@ -181,7 +182,8 @@ function App() {
       <div className="top-actions">
         <button onClick={createProject} disabled={busy}><FilePlus2 size={16} /> New</button>
         <button onClick={openProject} disabled={busy}><FolderOpen size={16} /> Open</button>
-        <button onClick={closeProject} disabled={!project || busy}>Close</button>
+        <button onClick={importMedia} disabled={!project || busy}><Import size={16} /> Import</button>
+        <button onClick={closeProject disabled={!project || busy}>Close</button>
         <button onClick={makeBackup} disabled={!project || busy}><HardDriveDownload size={16} /> Backup</button>
         <button onClick={restoreBackup} disabled={!!project || busy}>Restore</button>
         <button className="ai-button" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
