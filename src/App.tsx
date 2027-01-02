@@ -46,9 +46,10 @@ function App() {
   const createProject = async () => {
     const path = await save({ defaultPath: "Untitled Project.avs", filters: FILTERS });
     if (!path) return;
-    const name = path.split(/[\\/]/).pop()?.replace(/\.avs$/i, "") || "Untitled Project";
+    const projectPath = withAvsExtension(path);
+    const name = projectPath.split(/[\\/]/).pop()?.replace(/\.avs$/i, "") || "Untitled Project";
     await run("Project created and ready", async () => {
-      const result = await invoke<Snapshot>("create_project", { path, name, fpsNum: 25, fpsDen: 1, sampleRate: 48000 });
+      const result = await invoke<Snapshot>("create_project", { path: projectPath, name, fpsNum: 25, fpsDen: 1, sampleRate: 48000 });
       setProject(result); setSelectedId(null);
     });
   };
