@@ -236,6 +236,20 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Flush committed project data to the project file before reporting an explicit save.
+    pub fn save(&self) -> Result<()> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.path)?
+            .sync_all()?;
+        #[cfg(unix)]
+        if let Some(parent) = self.path.parent() {
+            File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    }
+
     /// Return the edit revision that can be undone next, if any.
     ///
     /// This is read-only and does not change the project revision or journal.
