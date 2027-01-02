@@ -1,8 +1,8 @@
 use avs_core::{
-    frames_to_ticks, ticks_to_frame_floor, Command, CommandBatch, CommandOrigin, CommandReceipt,
-    EntityDraft, EntityId, EntityKind, EntitySnapshot, FrameRate, MediaAvailability, MediaLocation,
-    MediaLocationKind, ProjectConfig, Store, Ticks,
+    Command, CommandBatch, CommandOrigin, CommandReceipt, EntityDraft, EntityId, EntityKind,
+    EntitySnapshot, MediaAvailability, MediaLocation, MediaLocationKind, ProjectConfig, Store,
 };
+use avs_core::time::{frames_to_ticks, ticks_to_frame_floor, FrameRate, Ticks};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -192,7 +192,7 @@ pub fn create_project(
         return Err("Close the current project before creating another".into());
     }
     let store = Store::create(
-        path,
+        Path::new(&path),
         &name,
         ProjectConfig { fps_num, fps_den, sample_rate },
     ).map_err(|e| e.to_string())?;
@@ -206,7 +206,7 @@ pub fn open_project(state: State<'_, AppState>, path: String) -> Result<ProjectS
     if guard.is_some() {
         return Err("Close the current project before opening another".into());
     }
-    *guard = Some(Store::open(path).map_err(|e| e.to_string())?);
+    *guard = Some(Store::open(Path::new(&path)).map_err(|e| e.to_string())?);
     snapshot(guard.as_ref().expect("project was just opened"))
 }
 
@@ -362,7 +362,7 @@ pub fn redo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, Str
 #[tauri::command]
 pub fn backup_project(state: State<'_, AppState>, destination: String) -> Result<BackupReceiptDto, String> {
     let mut guard = project_lock(&state)?;
-    let receipt = require_store(&mut guard)?.backup_to(destination).map_err(|e| e.to_string())?;
+    let receipt = require_store(&mut guard)?.backup_to(Path::new(&destination)).map_err(|e| e.to_string())?;
     Ok(BackupReceiptDto {
         path: receipt.path.to_string_lossy().into_owned(),
         project_id: receipt.project_id,
@@ -382,8 +382,8 @@ pub fn restore_project(
     if guard.is_some() {
         return Err("Close the current project before restoring a backup".into());
     }
-    Store::restore_from(backup, &destination).map_err(|e| e.to_string())?;
-    *guard = Some(Store::open(destination).map_err(|e| e.to_string())?);
+    Store::restore_from(Path::new(&backup), Path::new(&destination)).map_err(|e| e.to_string())?;
+    *guard = Some(Store::open(Path::new(&destination)).map_err(|e| e.to_string())?);
     snapshot(guard.as_ref().expect("restored project was just opened"))
 }
 
