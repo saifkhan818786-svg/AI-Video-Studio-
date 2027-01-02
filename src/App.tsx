@@ -212,6 +212,7 @@ function App() {
   };
 
   return <main className="app-shell">
+    <h1 className="sr-only">AI Video Studio editor</h1>
     <header className="topbar">
       <div className="brand"><span className="brand-icon"><Clapperboard size={19} /></span><span>AI VIDEO <b>STUDIO</b></span><small>V1 · LOCAL</small></div>
       <div className="project-heading"><h1>{project?.info.name ?? "No project open"}</h1>{project && <span>Revision {project.info.revision} · {project.config.fpsNum}/{project.config.fpsDen} FPS</span>}</div>
