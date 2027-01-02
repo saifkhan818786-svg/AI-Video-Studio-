@@ -20,3 +20,5 @@
 .danger-wide:hover{background:#5a3435}
 
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+.zoom-readout{min-width:30px;text-align:center;color:#cbd3e1;font-size:10px;font-variant-numeric:tabular-nums}
