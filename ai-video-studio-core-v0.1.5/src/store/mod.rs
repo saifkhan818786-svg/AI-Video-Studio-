@@ -214,7 +214,7 @@ impl Store {
                 replayed: false,
             })
         })();
-        finish_transaction(&self.connection, outcome)
+        finish_transaction(&self.connection, &batch.transaction_id, outcome)
     }
 
     pub fn dry_run(&mut self, batch: &CommandBatch) -> Result<Preview> {
@@ -236,7 +236,7 @@ impl Store {
                 expected_revision: batch.expected_revision,
             })
         })();
-        rollback_always(&self.connection, outcome)
+        rollback_always(&self.connection, &batch.transaction_id, outcome)
     }
 
     pub fn undo(
@@ -369,7 +369,7 @@ impl Store {
                 replayed: false,
             })
         })();
-        finish_transaction(&self.connection, outcome)
+        finish_transaction(&self.connection, transaction_id, outcome)
     }
 
     fn idempotent_receipt(&self, request: &RequestIdentity<'_>) -> Result<Option<CommandReceipt>> {
@@ -582,32 +582,58 @@ fn begin_immediate(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn finish_transaction<T>(connection: &Connection, result: Result<T>) -> Result<T> {
+fn finish_transaction<T>(
+    connection: &Connection,
+    transaction_id: &str,
+    result: Result<T>,
+) -> Result<T> {
     match result {
         Ok(value) => match connection.execute_batch("COMMIT") {
             Ok(()) => Ok(value),
             Err(error) => {
-                let rollback = connection.execute_batch("ROLLBACK");
-                if rollback.is_err() {
-                    Err(CoreError::CorruptProject)
-                } else {
-                    Err(CoreError::Sqlite(error))
+                // Once SQLite has left the transaction state, a COMMIT error alone
+                // cannot prove whether the write committed or was rolled back.
+                if commit_error_requires_reconciliation(connection) {
+                    return Err(CoreError::TransactionOutcomeUnknown(
+                        transaction_id.to_owned(),
+                    ));
                 }
+                if connection.execute_batch("ROLLBACK").is_err() {
+                    return Err(CoreError::TransactionOutcomeUnknown(
+                        transaction_id.to_owned(),
+                    ));
+                }
+                Err(CoreError::Sqlite(error))
             }
         },
         Err(error) => {
-            connection.execute_batch("ROLLBACK")?;
+            if connection.execute_batch("ROLLBACK").is_err() {
+                return Err(CoreError::TransactionOutcomeUnknown(
+                    transaction_id.to_owned(),
+                ));
+            }
             Err(error)
         }
     }
 }
 
-fn rollback_always<T>(connection: &Connection, result: Result<T>) -> Result<T> {
+fn commit_error_requires_reconciliation(connection: &Connection) -> bool {
+    // Non-zero means SQLite currently has no active transaction.
+    unsafe { rusqlite::ffi::sqlite3_get_autocommit(connection.handle()) != 0 }
+}
+
+fn rollback_always<T>(
+    connection: &Connection,
+    transaction_id: &str,
+    result: Result<T>,
+) -> Result<T> {
     let rollback = connection.execute_batch("ROLLBACK");
     match (result, rollback) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
-        (_, Err(error)) => Err(CoreError::Sqlite(error)),
+        (_, Err(_)) => Err(CoreError::TransactionOutcomeUnknown(
+            transaction_id.to_owned(),
+        )),
     }
 }
 
@@ -991,6 +1017,20 @@ fn now_ms() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sqlite_autocommit_state_identifies_ambiguous_commit_outcomes() {
+        let connection = Connection::open_in_memory().unwrap();
+        configure_connection(&connection).unwrap();
+        assert!(commit_error_requires_reconciliation(&connection));
+        connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(!commit_error_requires_reconciliation(&connection));
+        connection.execute_batch("ROLLBACK").unwrap();
+
+        let error = CoreError::TransactionOutcomeUnknown("txn-reconcile-1".into());
+        assert!(error.to_string().contains("txn-reconcile-1"));
+        assert!(error.to_string().contains("retry the identical request"));
+    }
 
     #[test]
     fn every_configured_connection_enables_required_pragmas_and_replace_guards() {

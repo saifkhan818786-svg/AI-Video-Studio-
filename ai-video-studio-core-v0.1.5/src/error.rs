@@ -28,6 +28,8 @@ pub enum CoreError {
     RevisionConflict { expected: i64, actual: i64 },
     #[error("transaction ID was reused with different request data")]
     IdempotencyConflict,
+    #[error("transaction outcome is unknown for {0}; reopen the project and retry the identical request")]
+    TransactionOutcomeUnknown(String),
     #[error("history target is not the next valid undo/redo action")]
     HistoryConflict,
     #[error("there is no edit to undo")]
