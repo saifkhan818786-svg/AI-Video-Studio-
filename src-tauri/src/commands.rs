@@ -786,4 +786,64 @@ mod tests {
         );
         store.close().unwrap();
     }
+
+    
+    #[test]
+    fn imported_external_media_is_reported_online_then_missing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("media-project.avs");
+        let media_path = directory.path().join("source.mp4");
+        std::fs::write(&media_path, b"test media locator").unwrap();
+        let mut store = Store::create(
+            &path,
+            "Media Link Test",
+            ProjectConfig {
+                fps_num: 25,
+                fps_den: 1,
+                sample_rate: 48_000,
+            },
+        )
+        .unwrap();
+
+        let asset_id = execute(
+            &mut store,
+            "Create asset",
+            vec![Command::CreateAssetAuto {
+                name: "source.mp4".into(),
+            }],
+        )
+        .unwrap()
+        .affected_entities
+        .remove(0);
+        execute(
+            &mut store,
+            "Link external media",
+            vec![Command::SetAssetLocation {
+                asset_id: EntityId(asset_id.clone()),
+                location: MediaLocation {
+                    kind: MediaLocationKind::ExternalAbsolute,
+                    path: media_path.to_string_lossy().into_owned(),
+                },
+            }],
+        )
+        .unwrap();
+
+        let online = snapshot(&store).unwrap();
+        let asset = online
+            .entities
+            .iter()
+            .find(|entity| entity.id == asset_id)
+            .unwrap();
+        assert_eq!(asset.media_status.as_deref(), Some("online"));
+
+        std::fs::remove_file(&media_path).unwrap();
+        let missing = snapshot(&store).unwrap();
+        let asset = missing
+            .entities
+            .iter()
+            .find(|entity| entity.id == asset_id)
+            .unwrap();
+        assert_eq!(asset.media_status.as_deref(), Some("missing"));
+        store.close().unwrap();
+    }
 }
