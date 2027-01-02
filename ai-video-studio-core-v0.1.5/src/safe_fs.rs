@@ -188,7 +188,6 @@ mod tests {
     }
 }
 
-
 /// Open an explicitly selected external media file through a directory capability.
 ///
 /// The parent directory is treated as the user's approved external root. The
@@ -197,9 +196,8 @@ mod tests {
 /// handle can be retained by preview/render consumers instead of reopening an
 /// ambient path later.
 pub fn open_external_read(path: &str) -> io::Result<File> {
-    let parsed = crate::media_path::parse_external_absolute(path).map_err(|_| {
-        io::Error::new(io::ErrorKind::InvalidInput, "invalid external media path")
-    })?;
+    let parsed = crate::media_path::parse_external_absolute(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid external media path"))?;
     let crate::media_path::ParsedMediaPath::ExternalAbsolute { flavor, .. } = parsed else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -220,10 +218,16 @@ pub fn open_external_read(path: &str) -> io::Result<File> {
 
     let requested = std::path::Path::new(path);
     let parent = requested.parent().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "external media path has no parent")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path has no parent",
+        )
     })?;
     let filename = requested.file_name().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "external media path has no file name")
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path has no file name",
+        )
     })?;
     let directory = Dir::open_ambient_dir(parent, ambient_authority())?;
     let file = directory.open(filename)?;
@@ -253,7 +257,10 @@ fn external_media_open_rejects_final_symlink_escape() {
     let path = selected_root.path().join("escape.mov");
     let error = open_external_read(path.to_str().unwrap()).unwrap_err();
     assert!(
-        matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidInput),
+        matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidInput
+        ),
         "unexpected error kind: {:?}",
         error.kind()
     );
