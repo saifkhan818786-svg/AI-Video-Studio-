@@ -219,6 +219,36 @@ impl Store {
         read_project_info(&self.connection)
     }
 
+    /// Return the edit revision that can be undone next, if any.
+    ///
+    /// This is read-only and does not change the project revision or journal.
+    /// The returned revision must be passed to `undo` together with the
+    /// current project revision from `info`.
+    pub fn next_undo_revision(&self) -> Result<Option<i64>> {
+        self.connection
+            .query_row(
+                "SELECT MAX(rev) FROM journal WHERE kind = 'edit' AND undo_state = 'applied'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
+    /// Return the edit revision that can be redone next, if any.
+    ///
+    /// This is read-only and does not change the project revision or journal.
+    /// The returned revision must be passed to `redo` together with the
+    /// current project revision from `info`.
+    pub fn next_redo_revision(&self) -> Result<Option<i64>> {
+        self.connection
+            .query_row(
+                "SELECT MIN(rev) FROM journal WHERE kind = 'edit' AND undo_state = 'undone'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
     /// Read one entity without changing the project revision or journal.
     pub fn get_entity(&self, id: &EntityId) -> Result<Option<EntitySnapshot>> {
         validate_entity_id(id)?;
