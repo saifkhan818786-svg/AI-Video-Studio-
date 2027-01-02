@@ -9,7 +9,7 @@ type ProjectConfig = { fpsNum: number; fpsDen: number; sampleRate: number };
 type Entity = { id: string; kind: "asset" | "track" | "clip"; parentId: string | null; sourceAssetId: string | null; data: Record<string, unknown>; name: string | null; startFrame: number | null; sourceInFrame: number | null; sourceOutFrame: number | null; mediaStatus: string | null };
 type Snapshot = { info: ProjectInfo; config: ProjectConfig; entities: Entity[]; undoTarget: number | null; redoTarget: number | null };
 type Receipt = { transactionId: string; revision: number; affectedEntities: string[]; replayed: boolean };
-const TIMELINE_FRAMES = 750;
+const timelineFrames = 750;
 const FILTERS = [{ name: "AI Video Studio project", extensions: ["avs"] }];
 const withAvsExtension = (path: string) => path.toLowerCase().endsWith(".avs") ? path : path + ".avs";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -28,6 +28,7 @@ function App() {
   const assets = useMemo(() => project?.entities.filter(item => item.kind === "asset") ?? [], [project]);
   const clips = useMemo(() => project?.entities.filter(item => item.kind === "clip") ?? [], [project]);
   const selected = project?.entities.find(item => item.id === selectedId) ?? null;
+  const timelineFrames = project ? Math.max(1, Math.round((project.config.fpsNum / project.config.fpsDen) * 30)) : 750;
 
   const run = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T | null> => {
     setBusy(true); setError("");
@@ -160,13 +161,13 @@ function App() {
     if (!clip) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
-    void moveClip(clip, trackId, Math.round(ratio * TIMELINE_FRAMES));
+    void moveClip(clip, trackId, Math.round(ratio * timelineFrames));
   };
 
   const renderClip = (clip: Entity) => {
     const duration = Math.max(1, (clip.sourceOutFrame ?? 1) - (clip.sourceInFrame ?? 0));
-    const left = Math.min(100, Math.max(0, ((clip.startFrame ?? 0) / TIMELINE_FRAMES) * 100));
-    const width = Math.min(100 - left, Math.max(2, (duration / TIMELINE_FRAMES) * 100));
+    const left = Math.min(100, Math.max(0, ((clip.startFrame ?? 0) / timelineFrames) * 100));
+    const width = Math.min(100 - left, Math.max(2, (duration / timelineFrames) * 100));
     const source = assets.find(asset => asset.id === clip.sourceAssetId);
     return <button key={clip.id} className={"clip " + (selectedId === clip.id ? "clip-selected" : "")}
       style={{ left: left + "%", width: width + "%" }} draggable
@@ -208,7 +209,7 @@ function App() {
       <section className="editor-main">
         <div className="viewer-toolbar"><span><span className="live-dot" /> PROGRAM VIEWER</span><span>PREVIEW ENGINE NOT CONNECTED</span></div>
         <div className="viewer"><div className="viewer-frame"><div className="viewer-placeholder"><div className="play-orb"><Play size={23} fill="currentColor" /></div><b>Preview canvas</b><span>Media playback is a later engine milestone</span></div><small className="aspect-label">16:9</small></div></div>
-        <div className="transport"><span>Frame {playheadFrame}</span><label>PLAYHEAD <input type="range" min="0" max={TIMELINE_FRAMES} value={playheadFrame} onChange={event => setPlayheadFrame(Number(event.target.value))} disabled={!project} /></label><span>{project ? project.config.fpsNum + "/" + project.config.fpsDen + " FPS" : "— FPS"}</span></div>
+        <div className="transport"><span>Frame {playheadFrame}</span><label>PLAYHEAD <input type="range" min="0" max={timelineFrames} value={playheadFrame} onChange={event => setPlayheadFrame(Number(event.target.value))} disabled={!project} /></label><span>{project ? project.config.fpsNum + "/" + project.config.fpsDen + " FPS" : "— FPS"}</span></div>
         <section className="timeline">
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
@@ -225,7 +226,7 @@ function App() {
           </div><div className="track-lanes">
             {tracks.map(track => <div className="track-lane" key={track.id} onDragOver={event => event.preventDefault()} onDrop={event => handleDrop(event, track.id)}>{clips.filter(clip => clip.parentId === track.id).map(renderClip)}</div>)}
             {!tracks.length && <div className="track-lane empty-lane">Create a track, then add media from the bin.</div>}
-            <div className="playhead-line" style={{ left: ((playheadFrame / TIMELINE_FRAMES) * 100) + "%" }} />
+            <div className="playhead-line" style={{ left: ((playheadFrame / timelineFrames) * 100) + "%" }} />
           </div></div>
           <div className="timeline-footer"><span>{clips.length} clips · {tracks.length} tracks</span><span>Drag clips between tracks to move · Rust owns frame/tick conversion</span></div>
         </section>
