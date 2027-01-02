@@ -137,6 +137,11 @@ pub enum Command {
         source_in_ticks: i64,
         source_out_ticks: i64,
     },
+    /// Split a clip at a timeline position strictly inside its visible duration.
+    SplitClip {
+        clip_id: EntityId,
+        split_at_ticks: i64,
+    },
     /// Set or replace an asset's media locator. Filesystem validation is performed by Store.
     SetAssetLocation {
         asset_id: EntityId,

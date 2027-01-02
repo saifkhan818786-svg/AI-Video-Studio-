@@ -16,4 +16,4 @@ pub use model::{
     ProjectInfo,
 };
 pub use safe_fs::SafeProjectMediaRoot;
-pub use store::Store;
+pub use store::{BackupReceipt, Store};

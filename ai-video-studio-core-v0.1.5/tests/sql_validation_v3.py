@@ -1,6 +1,6 @@
 """Runs the REVIEW-REVISION migration against Python's bundled SQLite. Evidence = this script's output only."""
 from pathlib import Path
-import sqlite3, json
+import sqlite3, json, time
 
 MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
@@ -96,6 +96,23 @@ check("parent_id != data.track_id rejected", rejected(lambda: c.execute("INSERT 
 check("non-object JSON rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x2','asset',NULL,NULL,'[1,2]')")))
 check("multibyte payload over 64 KiB (bytes) rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x3','asset',NULL,NULL,?)", ('{"id":"x3","n":"' + "\u20ac" * 30000 + '"}',))))
 check("entity JSON duplicate key rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('dup_i','asset',NULL,NULL,?)", ('{"id":"dup_i","kind":"asset","n":1,"n":2}',))))
+
+# Large sibling sets exercise the bounded, single-pass duplicate-key trigger path.
+large_fields = {f"k{i}": {"v": [i, i + 1]} for i in range(1000)}
+large_started = time.perf_counter()
+ent(c, "large_valid", "asset", extra={"payload": large_fields})
+large_elapsed = time.perf_counter() - large_started
+check("large 1000-key entity JSON passes duplicate-key validation under 2 seconds",
+      large_elapsed < 2.0)
+large_duplicate = ('{"id":"large_duplicate","kind":"asset","payload":{' +
+                   ','.join(f'"k{i}":{i}' for i in range(1000)) + ',"k0":0}}')
+large_duplicate_started = time.perf_counter()
+large_duplicate_rejected = rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)",
+    ("large_duplicate", "asset", None, None, large_duplicate)))
+large_duplicate_elapsed = time.perf_counter() - large_duplicate_started
+check("large nested duplicate key is rejected in under 2 seconds",
+      large_duplicate_rejected and large_duplicate_elapsed < 2.0)
 check("entity JSON float rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('float_i','asset',NULL,NULL,?)", ('{"id":"float_i","kind":"asset","n":1.5}',))))
 check("entity JSON duplicate key rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1,"n":2}',))))
 check("entity JSON float rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1.5}',))))
@@ -239,5 +256,21 @@ check("B3: failed migration leaves application_id 0", m.execute("PRAGMA applicat
 tampered = fresh()
 tampered.execute("DROP TRIGGER journal_action_target_guard")
 check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 2 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
+
+# --- REPLACE semantics: append-only journal protection depends on per-connection recursive_triggers
+replace_guarded = fresh()
+commit_edit(replace_guarded, "replace-protected")
+replace_guarded.execute("PRAGMA recursive_triggers=ON")
+check("REPLACE cannot remove append-only journal row when recursive_triggers is ON", rejected(lambda: replace_guarded.execute(
+    "INSERT OR REPLACE INTO journal VALUES (2,'replace-protected','ui','edit','replacement','[{}]','[]',NULL,'applied',2)"
+)))
+replace_unguarded = fresh()
+commit_edit(replace_unguarded, "replace-unprotected")
+replace_unguarded.execute("PRAGMA recursive_triggers=OFF")
+replace_unguarded.execute(
+    "INSERT OR REPLACE INTO journal VALUES (2,'replace-unprotected','ui','edit','replacement','[{}]','[]',NULL,'applied',2)"
+)
+check("REPLACE bypass is reproducible when recursive_triggers is OFF (configuration must enforce ON)",
+      replace_unguarded.execute("SELECT rev, label FROM journal").fetchall() == [(2, "replacement")])
 
 print(f"\nALL {passed} CHECKS PASSED (SQLite {sqlite3.sqlite_version})")

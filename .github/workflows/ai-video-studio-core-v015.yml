@@ -1,41 +1,35 @@
-name: AI Video Studio Core v0.1.5
+name: AI Video Studio Core v0.1.5 Cross-Platform
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "ai-video-studio-core-v0.1.5/Cargo.toml"
-      - "ai-video-studio-core-v0.1.5/Cargo.lock"
-      - "ai-video-studio-core-v0.1.5/src/**"
-      - "ai-video-studio-core-v0.1.5/tests/**"
-      - "ai-video-studio-core-v0.1.5/migrations/**"
-      - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
-      - "ai-video-studio-core-v0.1.5/*.py"
-      - "ai-video-studio-core-v0.1.5/.github/workflows/**"
-      - ".github/workflows/ai-video-studio-core-v015.yml"
-      - ".gitattributes"
   pull_request:
     paths:
+      - ".cargo/config.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.toml"
       - "ai-video-studio-core-v0.1.5/Cargo.lock"
+      - "ai-video-studio-core-v0.1.5/README.md"
+      - "ai-video-studio-core-v0.1.5/BACKUP_RESTORE_CONTRACT.md"
       - "ai-video-studio-core-v0.1.5/src/**"
       - "ai-video-studio-core-v0.1.5/tests/**"
       - "ai-video-studio-core-v0.1.5/migrations/**"
       - "ai-video-studio-core-v0.1.5/schema_fingerprint.txt"
       - "ai-video-studio-core-v0.1.5/*.py"
-      - "ai-video-studio-core-v0.1.5/.github/workflows/**"
       - ".github/workflows/ai-video-studio-core-v015.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   refresh-lockfile:
-    name: Refresh Cargo.lock when dependencies change
-    permissions:
-      contents: write
+    name: Resolve MSRV-compatible dependencies
     if: github.event_name == 'push' && github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: ai-video-studio-core-v0.1.5
@@ -44,27 +38,33 @@ jobs:
         with:
           ref: refs/heads/${{ github.ref_name }}
       - uses: dtolnay/rust-toolchain@1.85.1
-      - name: Regenerate and commit the dependency lockfile
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ai-video-studio-core-v0.1.5 -> target
+          shared-key: rust-1.85.1
+      - name: Resolve and commit the Rust 1.85.1-compatible lockfile
         run: |
-          cargo metadata --format-version 1 > /dev/null
+          cargo update
+          cargo metadata --format-version 1 --locked > /dev/null
           if ! git diff --quiet -- Cargo.lock; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add Cargo.lock
-            git commit -m "build: refresh Cargo.lock"
-            git pull --rebase origin "${GITHUB_REF_NAME}"
-            git push
+            git commit -m "build: resolve dependencies for Rust 1.85.1"
+            git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
           fi
 
   verify:
+    name: Verify (${{ matrix.os }})
     needs: refresh-lockfile
     if: always() && needs.refresh-lockfile.result != 'failure' && needs.refresh-lockfile.result != 'cancelled'
-    name: Verify (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: ai-video-studio-core-v0.1.5
@@ -72,31 +72,36 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'push' && format('refs/heads/{0}', github.ref_name) || github.sha }}
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ai-video-studio-core-v0.1.5 -> target
+          shared-key: rust-1.85.1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@1.89.0
-        with:
-          components: rustfmt, clippy
       - name: Record toolchain versions
         run: |
           python --version
           python -c "import sqlite3; print('SQLite', sqlite3.sqlite_version)"
           rustc --version
           cargo --version
-      - name: Run Python SQL, schema fingerprint, and B2 tests
+      - name: Python SQL, schema fingerprint, and B2 regression checks
         run: |
           python tests/sql_validation_v3.py
           python tests/schema_fingerprint_reference.py
           python tests/b2_dry_run_reference.py
-      - name: Check formatting
+      - name: 1. cargo fmt --check
         run: cargo fmt --all -- --check
-      - name: Check all targets
-        run: cargo check --locked --all-targets
-      - name: Run Rust unit and integration tests
-        run: cargo test --locked --all-targets
-      - name: Run Clippy
+      - name: 2. cargo clippy
         run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Build all targets
+      - name: 3. cargo check
+        run: cargo check --locked --all-targets
+      - name: 4. cargo test
+        run: cargo test --locked --all-targets
+      - name: 5. cargo build
         run: cargo build --locked --all-targets
+
+# CI verifies Linux, Windows, and macOS independently; each runner uses fmt -> clippy -> check -> test -> build.

@@ -471,6 +471,136 @@ fn clip_source_asset_link_survives_history_and_blocks_orphaned_media() {
 }
 
 #[test]
+fn split_clip_preserves_source_mapping_and_supports_dry_run_undo_redo() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("split-clip.avs");
+    let mut store = Store::create(&path, "Split clip", config()).unwrap();
+
+    store
+        .execute(&batch(
+            "split-setup",
+            0,
+            vec![
+                Command::CreateTrackAuto {
+                    name: "Video".into(),
+                },
+                Command::CreateAssetAuto {
+                    name: "Original footage".into(),
+                },
+                Command::CreateClipAuto {
+                    track_id: EntityId("e1".into()),
+                    asset_id: EntityId("e2".into()),
+                    start_ticks: 100,
+                    source_in_ticks: 20,
+                    source_out_ticks: 620,
+                },
+            ],
+        ))
+        .unwrap();
+
+    let split = batch(
+        "split-clip",
+        1,
+        vec![Command::SplitClip {
+            clip_id: EntityId("e3".into()),
+            split_at_ticks: 350,
+        }],
+    );
+    let preview = store.dry_run(&split).unwrap();
+    assert_eq!(
+        preview.affected_entities,
+        vec![EntityId("e3".into()), EntityId("e4".into())]
+    );
+    assert_eq!(store.info().unwrap().next_id, 4);
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+
+    let receipt = store.execute(&split).unwrap();
+    assert_eq!(receipt.revision, 2);
+    assert_eq!(
+        receipt.affected_entities,
+        vec![EntityId("e3".into()), EntityId("e4".into())]
+    );
+    assert!(store.execute(&split).unwrap().replayed);
+    assert_eq!(store.info().unwrap().next_id, 5);
+
+    let first = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
+    let first_data: serde_json::Value = serde_json::from_str(&first.data_json).unwrap();
+    assert_eq!(first.parent_id, Some(EntityId("e1".into())));
+    assert_eq!(first.source_asset_id, Some(EntityId("e2".into())));
+    assert_eq!(first_data["start_ticks"], 100);
+    assert_eq!(first_data["source_in_ticks"], 20);
+    assert_eq!(first_data["source_out_ticks"], 270);
+
+    let second = store.get_entity(&EntityId("e4".into())).unwrap().unwrap();
+    let second_data: serde_json::Value = serde_json::from_str(&second.data_json).unwrap();
+    assert_eq!(second.parent_id, Some(EntityId("e1".into())));
+    assert_eq!(second.source_asset_id, Some(EntityId("e2".into())));
+    assert_eq!(second_data["start_ticks"], 350);
+    assert_eq!(second_data["source_in_ticks"], 270);
+    assert_eq!(second_data["source_out_ticks"], 620);
+
+    store
+        .undo(2, 2, "split-undo", CommandOrigin::Ui, "Undo split")
+        .unwrap();
+    let restored = store.get_entity(&EntityId("e3".into())).unwrap().unwrap();
+    let restored_data: serde_json::Value = serde_json::from_str(&restored.data_json).unwrap();
+    assert_eq!(restored_data["source_out_ticks"], 620);
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+    assert_eq!(store.info().unwrap().next_id, 5);
+
+    store
+        .redo(2, 3, "split-redo", CommandOrigin::Ui, "Redo split")
+        .unwrap();
+    assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_some());
+    assert_eq!(store.info().unwrap().revision, 4);
+    store.close().unwrap();
+}
+
+#[test]
+fn split_clip_rejects_timeline_edges_and_outside_positions_without_changes() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("invalid-split-clip.avs");
+    let mut store = Store::create(&path, "Invalid split", config()).unwrap();
+    store
+        .execute(&batch(
+            "invalid-split-setup",
+            0,
+            vec![
+                Command::CreateTrackAuto {
+                    name: "Video".into(),
+                },
+                Command::CreateAssetAuto {
+                    name: "Source".into(),
+                },
+                Command::CreateClipAuto {
+                    track_id: EntityId("e1".into()),
+                    asset_id: EntityId("e2".into()),
+                    start_ticks: 100,
+                    source_in_ticks: 20,
+                    source_out_ticks: 620,
+                },
+            ],
+        ))
+        .unwrap();
+
+    for (index, split_at_ticks) in [99, 100, 700, 701].into_iter().enumerate() {
+        let result = store.execute(&batch(
+            &format!("invalid-split-{index}"),
+            1,
+            vec![Command::SplitClip {
+                clip_id: EntityId("e3".into()),
+                split_at_ticks,
+            }],
+        ));
+        assert!(matches!(result, Err(CoreError::InvalidTime)));
+        assert_eq!(store.info().unwrap().revision, 1);
+        assert_eq!(store.info().unwrap().next_id, 4);
+        assert!(store.get_entity(&EntityId("e4".into())).unwrap().is_none());
+    }
+    store.close().unwrap();
+}
+
+#[test]
 fn opening_a_v1_project_applies_the_clip_asset_schema_upgrade() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("legacy-v1.avs");
@@ -581,6 +711,92 @@ fn create_open_edit_noop_idempotency_undo_and_redo() {
         .query_row("SELECT count(*) FROM entities", [], |row| row.get(0))
         .unwrap();
     assert_eq!(entity_count, 2);
+    store.close().unwrap();
+}
+
+#[test]
+fn no_op_batches_rollback_metadata_and_leave_transaction_ids_available() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("no-op-project.avs");
+    let mut store = Store::create(&path, "No-op integrity", config()).unwrap();
+
+    // The batch creates e1 and then deletes it. Its entity snapshot is unchanged,
+    // so the entire transaction, including next_id, must roll back.
+    let net_zero = batch(
+        "noop-reusable",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Transient".into(),
+            },
+            Command::DeleteEntity {
+                entity_id: EntityId("e1".into()),
+            },
+        ],
+    );
+    assert!(matches!(
+        store.execute(&net_zero),
+        Err(CoreError::NothingChanged)
+    ));
+    assert_eq!(store.info().unwrap().revision, 0);
+    assert_eq!(store.info().unwrap().next_id, 1);
+
+    let connection = Connection::open(&path).unwrap();
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM journal", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        connection
+            .query_row("SELECT count(*) FROM entities", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(connection);
+
+    let dry_run = batch(
+        "noop-preview",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Preview only".into(),
+            },
+            Command::DeleteEntity {
+                entity_id: EntityId("e1".into()),
+            },
+        ],
+    );
+    assert!(matches!(
+        store.dry_run(&dry_run),
+        Err(CoreError::NothingChanged)
+    ));
+    assert_eq!(store.info().unwrap().revision, 0);
+    assert_eq!(store.info().unwrap().next_id, 1);
+
+    // A failed no-op must not reserve its transaction ID or consume the allocator.
+    let committed = store
+        .execute(&batch(
+            "noop-reusable",
+            0,
+            vec![Command::CreateTrackAuto {
+                name: "Persistent".into(),
+            }],
+        ))
+        .unwrap();
+    assert_eq!(committed.revision, 1);
+    assert_eq!(committed.affected_entities, vec![EntityId("e1".into())]);
+    assert_eq!(
+        store
+            .get_entity(&EntityId("e1".into()))
+            .unwrap()
+            .unwrap()
+            .id,
+        EntityId("e1".into())
+    );
     store.close().unwrap();
 }
 
@@ -853,4 +1069,199 @@ fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
         .is_none());
     assert_eq!(store.info().unwrap().revision, revision_before_reads);
     store.close().unwrap();
+}
+
+#[test]
+fn backup_restore_preserves_project_identity_entities_and_undo_history() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("source-backup.avs");
+    let restored_path = temp.path().join("restored.avs");
+
+    let mut source = Store::create(&source_path, "Backup source", config()).unwrap();
+    source
+        .execute(&batch(
+            "backup-create-track",
+            0,
+            vec![Command::CreateTrackAuto {
+                name: "Video".into(),
+            }],
+        ))
+        .unwrap();
+    let source_info = source.info().unwrap();
+    let source_entities = source.list_entities(None).unwrap();
+
+    let backup = source.backup_to(&backup_path).unwrap();
+    assert_eq!(backup.path, std::fs::canonicalize(&backup_path).unwrap());
+    assert_eq!(backup.project_id, source_info.project_id);
+    assert_eq!(backup.captured_revision, source_info.revision);
+    assert_eq!(backup.schema_version, 2);
+    assert_eq!(
+        backup.byte_length,
+        std::fs::metadata(&backup_path).unwrap().len()
+    );
+
+    let restored = Store::restore_from(&backup.path, &restored_path).unwrap();
+    assert_eq!(restored, std::fs::canonicalize(&restored_path).unwrap());
+    let restore_sidecars = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.ends_with(".restore.tmp") || name.ends_with(".restore.tmp.lock")
+        })
+        .count();
+    assert_eq!(
+        restore_sidecars, 0,
+        "restore temporary files and lock sidecars must be cleaned"
+    );
+
+    let mut restored_store = Store::open(&restored).unwrap();
+    let restored_info = restored_store.info().unwrap();
+    assert_eq!(restored_info.project_id, source_info.project_id);
+    assert_eq!(restored_info.revision, source_info.revision);
+    assert_eq!(restored_store.list_entities(None).unwrap(), source_entities);
+
+    // Successful undo proves the journal and undo state survived the snapshot.
+    restored_store
+        .undo(
+            1,
+            1,
+            "restore-undo-check",
+            CommandOrigin::Ui,
+            "Verify restored history",
+        )
+        .unwrap();
+    assert!(restored_store.list_entities(None).unwrap().is_empty());
+    restored_store.close().unwrap();
+
+    let existing_bytes = std::fs::read(&restored_path).unwrap();
+    let backup_bytes = std::fs::read(&backup.path).unwrap();
+    let existing = Store::restore_from(&backup.path, &restored_path);
+    assert!(matches!(existing, Err(CoreError::InvalidCommand(_))));
+    assert_eq!(std::fs::read(&restored_path).unwrap(), existing_bytes);
+    assert_eq!(std::fs::read(&backup.path).unwrap(), backup_bytes);
+    source.close().unwrap();
+}
+
+#[test]
+fn backup_restore_rejects_parent_path_aliases_without_changing_files() {
+    let temp = tempdir().unwrap();
+    let nested = temp.path().join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("backup.avs");
+
+    let source = Store::create(&source_path, "Path alias checks", config()).unwrap();
+    let source_before = std::fs::read(&source_path).unwrap();
+    let source_alias = nested.join("..").join("source.avs");
+    assert!(source.backup_to(&source_alias).is_err());
+    assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
+
+    source.backup_to(&backup_path).unwrap();
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    let backup_alias = nested.join("..").join("backup.avs");
+    assert!(Store::restore_from(&backup_path, &backup_alias).is_err());
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    source.close().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn backup_restore_resolves_symlinked_destination_parents_before_no_clobber_checks() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempdir().unwrap();
+    let real_parent = temp.path().join("real");
+    let alias_parent = temp.path().join("alias");
+    std::fs::create_dir(&real_parent).unwrap();
+    symlink(&real_parent, &alias_parent).unwrap();
+
+    let source_path = real_parent.join("source.avs");
+    let backup_path = real_parent.join("backup.avs");
+    let source = Store::create(&source_path, "Symlink parent checks", config()).unwrap();
+    let source_before = std::fs::read(&source_path).unwrap();
+
+    assert!(source.backup_to(alias_parent.join("source.avs")).is_err());
+    assert_eq!(std::fs::read(&source_path).unwrap(), source_before);
+
+    source.backup_to(&backup_path).unwrap();
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    assert!(Store::restore_from(&backup_path, alias_parent.join("backup.avs")).is_err());
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    source.close().unwrap();
+}
+
+#[test]
+fn backup_restore_rejects_corrupt_and_invalid_sources_without_publishing() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let backup_path = temp.path().join("valid-backup.avs");
+    let corrupt_path = temp.path().join("corrupt-backup.avs");
+    let restored_path = temp.path().join("must-not-exist.avs");
+
+    let source = Store::create(&source_path, "Restore validation", config()).unwrap();
+    source.backup_to(&backup_path).unwrap();
+    source.close().unwrap();
+
+    let backup_before = std::fs::read(&backup_path).unwrap();
+    assert!(Store::restore_from(temp.path().join("missing.avs"), &restored_path).is_err());
+    assert!(Store::restore_from(temp.path().join("wrong-extension.txt"), &restored_path).is_err());
+
+    std::fs::write(&corrupt_path, b"not a SQLite project").unwrap();
+    assert!(Store::restore_from(&corrupt_path, &restored_path).is_err());
+    assert!(!restored_path.exists());
+
+    let invalid_destination = temp.path().join("restored.txt");
+    assert!(Store::restore_from(&backup_path, &invalid_destination).is_err());
+    assert!(!invalid_destination.exists());
+
+    // Failed restore attempts must not modify the known-good backup.
+    assert_eq!(std::fs::read(&backup_path).unwrap(), backup_before);
+    let restore_temps = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".restore.tmp")
+        })
+        .count();
+    assert_eq!(restore_temps, 0);
+}
+
+#[test]
+fn backup_restore_rejects_wrong_application_id_without_publishing() {
+    let temp = tempdir().unwrap();
+    let source_path = temp.path().join("source.avs");
+    let invalid_backup_path = temp.path().join("wrong-app.avs");
+    let destination = temp.path().join("restored.avs");
+
+    Store::create(&source_path, "Restore app id", config())
+        .unwrap()
+        .close()
+        .unwrap();
+    std::fs::copy(&source_path, &invalid_backup_path).unwrap();
+    Connection::open(&invalid_backup_path)
+        .unwrap()
+        .execute_batch("PRAGMA application_id=7")
+        .unwrap();
+
+    assert!(matches!(
+        Store::restore_from(&invalid_backup_path, &destination),
+        Err(CoreError::WrongApplicationId)
+    ));
+    assert!(!destination.exists());
+    let restore_temps = std::fs::read_dir(temp.path())
+        .unwrap()
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".restore.tmp")
+        })
+        .count();
+    assert_eq!(restore_temps, 0);
 }

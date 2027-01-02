@@ -27,7 +27,13 @@ impl<'de> Deserialize<'de> for StrictValue {
                 Ok(StrictValue(Value::Number(Number::from(value))))
             }
 
-            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+            fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                if value > i64::MAX as u64 {
+                    return Err(E::custom("JSON integers must fit the signed 64-bit range"));
+                }
                 Ok(StrictValue(Value::Number(Number::from(value))))
             }
 
@@ -122,6 +128,13 @@ mod tests {
     fn rejects_fractional_and_exponent_json_numbers() {
         assert!(parse_strict_json(r#"{"v":1.0}"#).is_err());
         assert!(parse_strict_json(r#"{"v":1e0}"#).is_err());
+    }
+
+    #[test]
+    fn rejects_unsigned_integers_outside_signed_64_bit_range() {
+        assert!(parse_strict_json(r#"{"v":9223372036854775807}"#).is_ok());
+        assert!(parse_strict_json(r#"{"v":9223372036854775808}"#).is_err());
+        assert!(parse_strict_json(r#"{"v":18446744073709551615}"#).is_err());
     }
 
     #[test]

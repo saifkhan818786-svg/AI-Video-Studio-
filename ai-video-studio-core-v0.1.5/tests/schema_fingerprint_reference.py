@@ -1,4 +1,4 @@
-"""Reference test for the v0.1.4 open-time schema fingerprint contract.
+"""Reference test for the v0.1.5 open-time schema fingerprint contract.
 
 This is Python/SQLite verification scaffolding only; it is NOT the Rust runtime
 implementation. It fingerprints every non-internal table/index/view/trigger by
@@ -49,8 +49,8 @@ def expect_rejected(label, mutate):
     db.close()
 
 
-# Filled from the unmodified v0.1.4 migration on the pinned test SQLite build.
-EXPECTED = "7d412bc5b43766b37b94854e1d751dc989d5272ed096265229776795b2a0ce68"
+# Updated from the optimized v0.1.5 migration on the pinned test SQLite build.
+EXPECTED = "d540f6813b154f70e64b36273c55875864c6a916011d38423928108c53289042"
 
 base = open_migrated()
 actual = fingerprint(base)

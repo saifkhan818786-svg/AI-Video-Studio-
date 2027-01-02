@@ -1,116 +1,107 @@
-# Project Backup and Restore Contract (Draft)
+# Project Backup and Restore Contract
 
-Status: design contract only. This document does not claim that backup or restore
-is implemented. It is intended to guide the next Rust-core change after the
-stacked media-path/SafeFs prerequisites are integrated.
+Status: **partially implemented; not yet closed**. This document distinguishes
+verified runtime behaviour from remaining requirements. The core exposes
+`Store::backup_to`, returning `BackupReceipt`, and
+`Store::restore_from`, returning the canonical restored path.
 
-## Goals
+## Implemented runtime behaviour
 
-- Preserve a recoverable, self-contained SQLite `.avs` project snapshot.
-- Never report a backup as successful until the snapshot is fully written,
-  closed, validated, and durably published.
-- Never overwrite an existing project or backup destination implicitly.
-- Keep the source project unchanged if backup or restore fails.
-- Make recovery checks deterministic and testable on Windows, macOS, and Linux.
+### Backup
 
-## Backup API behaviour
+- `Store::backup_to` requires an open `Store`; the Store retains its exclusive
+  project lock for the call.
+- The destination must use the `.avs` extension, its parent must resolve, and
+  it must not resolve to the source project or an existing destination.
+- A unique same-directory temporary file is reserved with create-new semantics.
+- SQLite `VACUUM INTO` creates a consistent snapshot; the destination is bound
+  as a SQL parameter rather than interpolated into SQL.
+- The temporary database is validated read-only for application ID, schema
+  version, schema fingerprint, `quick_check`, foreign-key violations, and
+  readable project metadata.
+- The file is synced, then published with a same-volume hard link. Hard-link
+  publication is no-clobber: it fails rather than replacing a destination that
+  appears concurrently. The temporary name is removed. On Unix, the parent
+  directory is opened and synced before success is reported. If this
+  post-publication sync fails, the API returns
+  `CoreError::PublishedButNotDurable` with the already-published destination
+  path. Callers must treat this as a published file with uncertain crash
+  durability, not as an operation that left no destination.
+- The API returns `BackupReceipt` with canonical path, project ID, captured
+  revision, schema version, and byte length.
 
-The future core API should accept an explicit destination path and return a
-receipt containing the canonical destination, project ID, source revision,
-schema version, and byte length.
+The receipt's project metadata is sampled immediately before `VACUUM INTO`.
+This relies on the core's exclusive project-lock discipline: cooperating core
+writers cannot modify the project during the backup call. A process that
+bypasses the project lock and writes directly to SQLite is outside this
+coordination guarantee.
 
-1. Require the source `.avs` Store to be open and hold its existing exclusive
-   project lock for the entire snapshot operation.
-2. Reject a destination equal to the source, an existing destination, a
-   directory, an unsupported extension, or a path whose parent cannot be
-   safely resolved. Do not silently replace files.
-3. Create a unique temporary file in the destination directory using
-   create-new semantics. Keeping the temporary file on the destination volume
-   allows an atomic final rename.
-4. Use SQLite's supported consistent snapshot mechanism. Prefer
-   `VACUUM INTO` with a safely bound/escaped destination strategy, or the
-   SQLite online backup API if a suitable Rust wrapper is selected. Never
-   copy the live database file with ordinary filesystem copy while SQLite may
-   be writing it.
-5. Close the snapshot connection, sync the temporary file, then validate it
-   read-only: application ID, supported schema version, schema fingerprint,
-   `PRAGMA quick_check`, and `PRAGMA foreign_key_check`.
-6. Publish only after validation. Use a platform-appropriate no-clobber atomic
-   publication strategy; if that cannot be guaranteed, fail safely rather
-   than overwrite an existing destination.
-7. Sync the parent directory where the platform supports it. On any error,
-   remove only the temporary file created by this operation and leave the
-   source and any pre-existing destination untouched.
+### Restore
 
-A backup is a point-in-time snapshot. Edits made after the captured revision
-are not part of that backup. The receipt must report the captured revision,
-not a later value read after the snapshot.
+- The backup source must exist, use `.avs`, be a regular file, and pass the
+  same read-only SQLite integrity/schema/project-metadata checks.
+- Restore copies the source to a unique same-directory temporary file, validates
+  that copy, syncs it, and publishes it with no-clobber hard-link semantics.
+- Before publication, the copied temporary project is opened through the normal
+  writable Store-open path using the project's exclusive lock. This verifies
+  connection PRAGMAs, schema, and project metadata; it is closed and its
+  temporary lock sidecar is removed before the copied database is synced.
+- The source backup is not intentionally modified. Existing destinations are
+  rejected and are not overwritten.
+- Integration coverage proves restored project identity, revision, entities,
+  and undo history survive; a restored project is opened through `Store::open`
+  after publication in the test.
 
-## Restore API behaviour
+## Remaining requirements (not complete)
 
-Restore must initially be implemented as **restore to a new destination**,
-not in-place replacement of an open project.
-
-1. Require an existing backup file and a new, non-existing destination with
-   the `.avs` extension. Reject source and destination resolving to the same
-   file.
-2. Validate the backup before publication using read-only SQLite checks:
-   application ID, supported schema version, schema fingerprint,
-   `quick_check`, and `foreign_key_check`.
-3. Copy or snapshot the validated backup into a unique temporary file in the
-   destination directory. Do not mutate the backup.
-4. Re-open the temporary restored project through the normal core validation
-   path, including connection PRAGMAs and project metadata checks.
-5. Close and sync it, then publish atomically without replacing an existing
-   destination. Clean up the temporary file on failure.
-6. The restored project retains the project ID, revision, entities, and
-   journal from the backup. The normal exclusive lock is acquired only when
-   the restored project is opened for use.
-7. Do not copy a live `.lock` file from the backup/source. Lock files are
-   runtime coordination artifacts, not project data.
+1. Broaden failure-injection coverage beyond the deterministic stage hooks
+   (which now cover snapshot/copy, validation, normal-open validation, sync,
+   and publication boundaries) to include real filesystem errors such as
+   permission denial and disk-full where CI can reproduce them.
+2. Expand automated path/race coverage for Windows and macOS, including
+   destination races, path aliases, symlinked parents, and cleanup after
+   interruption. The active workflow now runs all three operating systems,
+   but platform-specific results still need to pass and be inspected.
+4. Add broader backup-specific tests for concurrent readers and any future WAL
+   mode. WAL is currently disabled; if enabled, test committed data still
+   residing in WAL at snapshot time.
+5. Exercise and document filesystem-specific durability behaviour. Hard-link
+   publication is intentionally selected for no-clobber semantics; if a target
+   filesystem does not support it, the operation must fail safely. The
+   post-publication Unix directory-sync failure is represented by
+   `PublishedButNotDurable`; the destination already exists and must not be
+   blindly retried or treated as absent.
 
 ## Safety and integrity rules
 
-- Do not use a sidecar JSON file as an authority for project state.
-- Do not change the source project's revision, journal, or clean-shutdown
-  marker merely to create a backup.
-- Never use a timestamp or random filename alone as proof that a backup is
-  complete; publication is the completion boundary.
-- Never delete or replace the only known-good source or backup on a failed
-  operation.
-- Avoid following attacker-controlled symlinks when creating temporary or
-  destination files. Reuse the project's capability-based filesystem policy
-  as it matures; document any platform-specific limitation.
-- Treat disk-full, permission, interrupted process, and destination race
-  failures as ordinary recoverable errors.
-- If WAL is introduced later, snapshot correctness must be verified with
-  committed transactions that still reside in the WAL. Do not assume a plain
-  file copy is sufficient.
+- SQLite `.avs` remains the sole authority; no sidecar JSON state is introduced.
+- Backup must not intentionally change source revision, journal, or shutdown state.
+- Never replace an existing project or backup destination implicitly.
+- Temporary files are created in the destination directory and cleanup targets
+  only the temporary path reserved by the operation.
+- A successful publication is the completion boundary; a generated temporary
+  file is never by itself evidence of a completed backup.
+- Do not copy runtime lock files into a restored project.
+- Treat disk-full, permission, interrupted-process, and destination-race errors
+  as recoverable failures; do not delete a known-good source or backup.
 
-## Required automated tests
+## Required automated tests before closing this contract
 
-- Backup of a valid project preserves project ID, revision, entities, and
-  undo/redo journal state.
-- Backup remains internally consistent while a second connection attempts
-  concurrent reads; writes remain governed by the project lock.
-- Backup destination exists, equals source, is a directory, or has invalid
-  extension: reject without modifying existing bytes.
-- Simulated snapshot, validation, sync, and publication failures leave the
-  source unchanged and remove the operation's temporary file when possible.
-- A corrupt database, wrong application ID, unsupported schema, failed
-  quick-check, or foreign-key violation is never published as a valid backup.
-- Restore into a new path preserves project ID, revision, entities, and
-  history; the restored project can be opened normally after publication.
-- Restore rejects a corrupt backup and a pre-existing destination without
-  modifying either.
-- Cross-platform tests cover destination races, no-clobber publication, path
-  aliases, symlinked parents, and cleanup after interrupted operations.
-- If WAL is enabled in a future release, add a test where committed data is
-  present in WAL before snapshotting.
+- Preserve project ID, revision, entities, and undo/redo history.
+- Reject existing/source-equal destinations and invalid extensions without
+  changing existing bytes.
+- Reject corrupt databases and wrong application IDs without publication.
+- Prove no-clobber behaviour when the destination exists or races into existence.
+- Inject failures at backup snapshot, restore copy, validation, normal-open
+  validation, file sync, publication, and post-publication directory sync.
+  Pre-publication failures must leave no destination; a post-publication sync
+  failure must return `PublishedButNotDurable` and leave a valid destination.
+  Assert source/backup integrity and temporary-file cleanup in both cases.
+- Validate the temporary restore through the normal Store-open path before
+  publication and verify temporary lock-sidecar cleanup.
+- Run and inspect Windows, macOS, and Linux CI evidence for the supported
+  filesystem operations; do not close this contract on Linux-only evidence.
+- If WAL is enabled later, verify committed WAL-resident data is included.
 
-## Implementation boundary
-
-This contract does not select a Rust backup crate, add public API types, alter
-the SQLite schema, or implement backup/restore. Those choices must be made in
-the implementation PR after inspecting the pinned dependency set and testing
-the chosen SQLite mechanism on all supported CI platforms.
+Do not mark this contract complete until all remaining requirements above have
+automated evidence or an explicitly accepted, documented limitation.

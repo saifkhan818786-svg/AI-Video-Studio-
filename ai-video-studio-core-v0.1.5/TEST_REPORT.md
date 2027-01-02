@@ -1,17 +1,19 @@
 # Verification report
 
-Status: local and GitHub-hosted verification passed.
+Status: GitHub-hosted verification passed on Linux, Windows, and macOS.
 
-Source verification was executed in the isolated agent environment, not on the
-user's laptop. Local versions: Python 3.12.3 / SQLite 3.45.1, rustc 1.100.1
-(`20ddd0171`, 2026-11-25), Cargo 1.100.1 (`3acc79c0c`, 2026-11-05), rusqlite
-0.32.1 with bundled SQLite.
+The latest cross-platform run verified commit `c2f303c8fef09506be74416e0fde4c56a5889d06`
+on 2026-12-30. All three required jobs completed successfully:
+https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/52725384496
 
-GitHub-hosted runner versions: Python 3.12.16 / SQLite 3.46.1, rustc 1.100.1
-(`20ddd0171`, 2026-11-25), Cargo 1.100.1 (`3acc79c0c`, 2026-11-05). Hosted CI
-run (final branch commit, manual dispatch): https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/48959149852
-An earlier push-triggered run also passed:
-https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/48958899307
+The run executed the ordered Python and Rust verification suite, including
+formatting, Clippy with warnings denied, Cargo check, tests, and build. Rust
+test suites reported zero failures on all three platforms. Platform-specific
+test counts differ because Unix and Windows filesystem tests are conditionally
+compiled.
+
+Earlier local/hosted environment records below are historical and do not replace
+the latest three-platform result.
 
 | Suite | Command | Result |
 |---|---|---|

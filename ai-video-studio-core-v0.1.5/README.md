@@ -31,8 +31,9 @@ was not implemented or tested.
   and busy-timeout configuration/verification; an OS-backed exclusive project
   lock released automatically when the process exits.
 - Typed Rust command engine for track, asset, and clip creation/update/delete,
-  transaction-owned monotonic entity IDs, revision checking, idempotent retries,
-  dry runs, snapshots, undo, and redo.
+  including undoable `SplitClip` with preserved source mapping, transaction-owned
+  monotonic entity IDs, revision checking, idempotent retries, dry runs, snapshots,
+  undo, and redo.
 - Clip-to-asset referential integrity enforced by SQLite, including consistency
   between the relational source_asset_id column and canonical entity JSON.
 - Transaction commit/rollback outcome reconciliation for ambiguous SQLite errors.
@@ -58,9 +59,14 @@ was not implemented or tested.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
   point values; SQL triggers enforce those constraints on both insert and update.
 - Integer-only timeline limits and timebase conversion.
+- Backup snapshot and new-destination restore APIs: `Store::backup_to` returns a
+  `BackupReceipt` (canonical path, project ID, captured revision, schema version,
+  and byte length); `Store::restore_from` validates and publishes a copy without
+  replacing an existing destination. See `BACKUP_RESTORE_CONTRACT.md` for exact
+  behaviour and remaining gaps.
 - Python validation scripts plus Rust unit and filesystem-backed integration
-  tests. The root GitHub Actions workflow checks formatting, compilation, tests,
-  and Clippy on Linux, Windows, and macOS.
+  tests. The active root GitHub Actions workflow runs the ordered Python and Rust
+  verification suite on `ubuntu-latest`, `windows-latest`, and `macos-26-intel`.
 
 ## Known gaps (not represented as complete)
 
@@ -71,17 +77,18 @@ pipeline does not yet consume persistent safe file handles. It has no media
 metadata/probing, thumbnail or waveform cache, proxy generation, playback/preview,
 render/export pipeline, Tauri bindings, or React timeline/media-bin UI.
 
-Further core hardening remains: add capability-scoped external-absolute access,
+Further core hardening remains: capability-scoped external-absolute access,
 managed-media write/move operations, Windows/macOS symlink and race tests,
-integrate retained safe file handles into future preview/render consumers,
-backup/restore contract, project-size warning, randomized model-based history
-tests, and a defined policy for non-undoable system-origin edits. WAL is not enabled.
+integration of retained safe file handles into future preview/render consumers,
+broader real-filesystem backup/restore failure tests, path-alias and symlink-
+parent tests, project-size warning, randomized model-based history tests,
+and a defined policy for non-undoable system-origin edits. WAL is not enabled.
 The .avs format and implementation remain provisional until these gaps are
 addressed.
 
 ## Build and verification
 
-Requires Python 3.12+, Rust 1.89+, and Cargo. SQLite is bundled for the Rust
+Requires Python 3.12+, Rust 1.85.1+, and Cargo. SQLite is bundled for the Rust
 crate; the Python suite uses the interpreter's SQLite build.
 
 ```sh
@@ -92,9 +99,10 @@ cargo fmt --all -- --check
 cargo check --locked --all-targets
 cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
+cargo build --locked --all-targets
 ```
 
-The repository root workflow runs those checks on Linux, Windows, and macOS.
-See `TEST_REPORT.md` for the recorded environment, result counts, and CI run.
-The downloadable archive has an adjacent `.sha256` sidecar; verify it with
+The active workflow verifies on Linux, Windows, and macOS. See `TEST_REPORT.md`
+for the recorded environment, result counts, and CI run. The downloadable archive
+has an adjacent `.sha256` sidecar; verify it with
 `sha256sum -c <archive>.sha256`.

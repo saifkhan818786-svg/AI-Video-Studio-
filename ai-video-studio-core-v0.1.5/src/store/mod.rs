@@ -44,6 +44,33 @@ struct Change {
     after: Option<EntityRecord>,
 }
 
+/// Metadata describing the exact SQLite snapshot published by `Store::backup_to`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupReceipt {
+    /// Canonical path to the published .avs backup.
+    pub path: PathBuf,
+    /// Stable identity of the source project captured in the snapshot.
+    pub project_id: String,
+    /// Project revision captured by the snapshot.
+    pub captured_revision: i64,
+    /// Database schema version captured by the snapshot.
+    pub schema_version: i64,
+    /// Published SQLite database size in bytes.
+    pub byte_length: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BackupRestoreStage {
+    Snapshot,
+    Copy,
+    Validation,
+    OpenValidation,
+    Sync,
+    Publish,
+    #[cfg(unix)]
+    DirectorySync,
+}
+
 pub struct Store {
     connection: Connection,
     path: PathBuf,
@@ -350,6 +377,242 @@ impl Store {
         )
     }
 
+    /// Create a consistent SQLite snapshot at a new .avs destination.
+    ///
+    /// The source project remains open and unchanged. The destination is never
+    /// replaced; publication occurs only after the snapshot passes integrity
+    /// and schema validation.
+    pub fn backup_to(&self, destination: impl AsRef<Path>) -> Result<BackupReceipt> {
+        self.backup_to_with_hook(destination, |_| Ok(()))
+    }
+
+    fn backup_to_with_hook<F>(
+        &self,
+        destination: impl AsRef<Path>,
+        mut before_stage: F,
+    ) -> Result<BackupReceipt>
+    where
+        F: FnMut(BackupRestoreStage) -> Result<()>,
+    {
+        let project_info = self.info()?;
+        let requested = destination.as_ref();
+        validate_project_extension(requested)?;
+        let requested_parent = requested.parent().unwrap_or_else(|| Path::new("."));
+        let parent = fs::canonicalize(requested_parent)?;
+        let filename = requested
+            .file_name()
+            .ok_or_else(|| CoreError::InvalidCommand("backup path has no file name".into()))?;
+        let destination = parent.join(filename);
+        if destination == self.path || destination.exists() {
+            return Err(CoreError::InvalidCommand(
+                "backup destination must be a new file separate from the open project".into(),
+            ));
+        }
+
+        let mut reserved = None;
+        for attempt in 0..32_u32 {
+            let candidate = parent.join(format!(
+                ".{}.{}.{}.backup.tmp",
+                filename.to_string_lossy(),
+                std::process::id(),
+                attempt
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .read(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    drop(file);
+                    reserved = Some(candidate);
+                    break;
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let temporary = reserved.ok_or_else(|| {
+            CoreError::InvalidCommand("could not reserve backup temporary file".into())
+        })?;
+
+        let result = (|| {
+            before_stage(BackupRestoreStage::Snapshot)?;
+            let temporary_name = temporary.to_str().ok_or_else(|| {
+                CoreError::InvalidCommand("backup path is not valid UTF-8".into())
+            })?;
+            self.connection
+                .execute("VACUUM INTO ?1", [temporary_name])?;
+
+            before_stage(BackupRestoreStage::Validation)?;
+            validate_snapshot(&temporary)?;
+            let byte_length = fs::metadata(&temporary)?.len();
+            before_stage(BackupRestoreStage::Sync)?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
+
+            // A same-volume hard link publishes without replacing an existing
+            // destination, including when another process races this operation.
+            before_stage(BackupRestoreStage::Publish)?;
+            fs::hard_link(&temporary, &destination)?;
+            fs::remove_file(&temporary)?;
+
+            #[cfg(unix)]
+            {
+                before_stage(BackupRestoreStage::DirectorySync).map_err(|error| {
+                    CoreError::PublishedButNotDurable {
+                        path: destination.clone(),
+                        reason: error.to_string(),
+                    }
+                })?;
+                sync_published_parent(&parent, &destination)?;
+            }
+
+            Ok(BackupReceipt {
+                path: destination.clone(),
+                project_id: project_info.project_id.clone(),
+                captured_revision: project_info.revision,
+                schema_version: SCHEMA_VERSION,
+                byte_length,
+            })
+        })();
+
+        if temporary.exists() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    }
+
+    /// Restore a validated backup to a new .avs destination without replacing files.
+    ///
+    /// The backup is never modified. The restored project is published only after
+    /// its copied SQLite database passes the same integrity and schema checks.
+    pub fn restore_from(
+        backup: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+    ) -> Result<PathBuf> {
+        Self::restore_from_with_hook(backup, destination, |_| Ok(()))
+    }
+
+    fn restore_from_with_hook<F>(
+        backup: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        mut before_stage: F,
+    ) -> Result<PathBuf>
+    where
+        F: FnMut(BackupRestoreStage) -> Result<()>,
+    {
+        let backup_requested = backup.as_ref();
+        validate_project_extension(backup_requested)?;
+        let backup_path = fs::canonicalize(backup_requested)?;
+        if !backup_path.is_file() {
+            return Err(CoreError::InvalidCommand(
+                "backup source must be a regular file".into(),
+            ));
+        }
+        validate_snapshot(&backup_path)?;
+
+        let requested = destination.as_ref();
+        validate_project_extension(requested)?;
+        let requested_parent = requested.parent().unwrap_or_else(|| Path::new("."));
+        let parent = fs::canonicalize(requested_parent)?;
+        let filename = requested
+            .file_name()
+            .ok_or_else(|| CoreError::InvalidCommand("restore path has no file name".into()))?;
+        let destination = parent.join(filename);
+        if destination == backup_path || destination.exists() {
+            return Err(CoreError::InvalidCommand(
+                "restore destination must be a new file separate from the backup".into(),
+            ));
+        }
+
+        let mut reserved = None;
+        for attempt in 0..32_u32 {
+            let candidate = parent.join(format!(
+                ".{}.{}.{}.restore.tmp",
+                filename.to_string_lossy(),
+                std::process::id(),
+                attempt
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .read(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => {
+                    drop(file);
+                    reserved = Some(candidate);
+                    break;
+                }
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let temporary = reserved.ok_or_else(|| {
+            CoreError::InvalidCommand("could not reserve restore temporary file".into())
+        })?;
+
+        let result = (|| {
+            before_stage(BackupRestoreStage::Copy)?;
+            fs::copy(&backup_path, &temporary)?;
+            before_stage(BackupRestoreStage::Validation)?;
+            validate_snapshot(&temporary)?;
+
+            // Exercise the normal writable Store-open path before publication:
+            // this verifies connection PRAGMAs, schema, project metadata, and
+            // the exclusive project lock against the copied database.
+            before_stage(BackupRestoreStage::OpenValidation)?;
+            let mut lock_acquired = false;
+            let open_validation = (|| {
+                let lock_file = acquire_project_lock(&temporary)?;
+                lock_acquired = true;
+                let restored_store = Self::open_locked(&temporary, lock_file)?;
+                restored_store.close()
+            })();
+            if lock_acquired {
+                let mut lock_name = temporary.as_os_str().to_os_string();
+                lock_name.push(".lock");
+                fs::remove_file(PathBuf::from(lock_name))?;
+            }
+            open_validation?;
+
+            before_stage(BackupRestoreStage::Sync)?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
+
+            // Hard-link publication is atomic and fails if the destination races
+            // into existence; it never replaces an existing project.
+            before_stage(BackupRestoreStage::Publish)?;
+            fs::hard_link(&temporary, &destination)?;
+            fs::remove_file(&temporary)?;
+
+            #[cfg(unix)]
+            {
+                before_stage(BackupRestoreStage::DirectorySync).map_err(|error| {
+                    CoreError::PublishedButNotDurable {
+                        path: destination.clone(),
+                        reason: error.to_string(),
+                    }
+                })?;
+                sync_published_parent(&parent, &destination)?;
+            }
+
+            Ok(destination.clone())
+        })();
+
+        if temporary.exists() {
+            let _ = fs::remove_file(&temporary);
+        }
+        result
+    }
+
     pub fn close(self) -> Result<()> {
         self.connection.execute(
             "UPDATE project SET clean_shutdown = 1 WHERE singleton_id = 1",
@@ -557,6 +820,20 @@ fn configure_connection(connection: &Connection) -> Result<()> {
         return Err(CoreError::CorruptProject);
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn sync_published_parent(parent: &Path, destination: &Path) -> Result<()> {
+    let directory = File::open(parent).map_err(|error| CoreError::PublishedButNotDurable {
+        path: destination.to_path_buf(),
+        reason: error.to_string(),
+    })?;
+    directory
+        .sync_all()
+        .map_err(|error| CoreError::PublishedButNotDurable {
+            path: destination.to_path_buf(),
+            reason: error.to_string(),
+        })
 }
 
 fn acquire_project_lock(project_path: &Path) -> Result<File> {
@@ -799,6 +1076,15 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
                     return Err(CoreError::InvalidTime);
                 }
             }
+            Command::SplitClip {
+                clip_id,
+                split_at_ticks,
+            } => {
+                validate_entity_id(clip_id)?;
+                if *split_at_ticks < 0 || *split_at_ticks > MAX_TICKS {
+                    return Err(CoreError::InvalidTime);
+                }
+            }
             Command::SetAssetLocation { asset_id, location } => {
                 validate_entity_id(asset_id)?;
                 validate_media_location_syntax(location)?;
@@ -1029,6 +1315,63 @@ fn apply_commands(
                 entity.data_json = canonical_json(&data)?;
                 update_entity(connection, &entity)?;
             }
+            Command::SplitClip {
+                clip_id,
+                split_at_ticks,
+            } => {
+                let mut entity = require_entity(connection, clip_id, "clip")?;
+                let mut data = parse_strict_json(&entity.data_json)?;
+                let object = data.as_object_mut().ok_or(CoreError::CorruptProject)?;
+                let start = object
+                    .get("start_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let source_in = object
+                    .get("source_in_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let source_out = object
+                    .get("source_out_ticks")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or(CoreError::CorruptProject)?;
+                let duration = source_out
+                    .checked_sub(source_in)
+                    .ok_or(CoreError::InvalidTime)?;
+                let timeline_end = start.checked_add(duration).ok_or(CoreError::InvalidTime)?;
+                if *split_at_ticks <= start || *split_at_ticks >= timeline_end {
+                    return Err(CoreError::InvalidTime);
+                }
+                let source_offset = split_at_ticks
+                    .checked_sub(start)
+                    .ok_or(CoreError::InvalidTime)?;
+                let source_split = source_in
+                    .checked_add(source_offset)
+                    .ok_or(CoreError::InvalidTime)?;
+                if source_split <= source_in || source_split >= source_out {
+                    return Err(CoreError::InvalidTime);
+                }
+
+                object.insert(
+                    "source_out_ticks".into(),
+                    serde_json::Value::from(source_split),
+                );
+                entity.data_json = canonical_json(&data)?;
+                update_entity(connection, &entity)?;
+
+                let track_id = EntityId(entity.parent_id.clone().ok_or(CoreError::CorruptProject)?);
+                let asset_id = entity.source_asset_id.clone().map(EntityId);
+                let second_clip_id = allocate_entity_id(connection)?;
+                remember_before(connection, &mut before, &second_clip_id)?;
+                insert_clip(
+                    connection,
+                    &second_clip_id,
+                    &track_id,
+                    asset_id.as_ref(),
+                    *split_at_ticks,
+                    source_split,
+                    source_out,
+                )?;
+            }
             Command::SetAssetLocation { asset_id, location } => {
                 let mut entity = require_entity(connection, asset_id, "asset")?;
                 validate_media_location_file(project_path, location)?;
@@ -1145,7 +1488,9 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::RenameTrack { track_id, .. } => Some(track_id),
         Command::CreateAsset { asset } => Some(&asset.id),
         Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
-        Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
+        Command::MoveClip { clip_id, .. }
+        | Command::TrimClip { clip_id, .. }
+        | Command::SplitClip { clip_id, .. } => Some(clip_id),
         Command::SetAssetLocation { asset_id, .. } | Command::ClearAssetLocation { asset_id } => {
             Some(asset_id)
         }
@@ -1393,6 +1738,29 @@ fn inspect_media_location(project_path: &Path, location: &MediaLocation) -> Medi
     }
 }
 
+fn validate_snapshot(path: &Path) -> Result<()> {
+    let connection = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let application_id: i64 =
+        connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    if application_id != APPLICATION_ID {
+        return Err(CoreError::WrongApplicationId);
+    }
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version != SCHEMA_VERSION {
+        return Err(CoreError::UnsupportedSchemaVersion(version));
+    }
+    verify_schema(&connection)?;
+    let quick_check: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    if quick_check != "ok" || foreign_key_violations(&connection)? {
+        return Err(CoreError::CorruptProject);
+    }
+    let _ = read_project_info(&connection)?;
+    Ok(())
+}
+
 fn now_ms() -> Result<i64> {
     let duration = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1403,6 +1771,198 @@ fn now_ms() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_project_config() -> ProjectConfig {
+        ProjectConfig {
+            fps_num: 24,
+            fps_den: 1,
+            sample_rate: 48_000,
+        }
+    }
+
+    fn assert_no_temp_files(directory: &Path, suffix: &str) {
+        let leftovers = fs::read_dir(directory)
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(suffix))
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert!(
+            leftovers.is_empty(),
+            "unexpected temporary files: {leftovers:?}"
+        );
+    }
+
+    #[test]
+    fn backup_failure_injection_cleans_temporary_files_and_preserves_source() {
+        for stage in [
+            BackupRestoreStage::Snapshot,
+            BackupRestoreStage::Validation,
+            BackupRestoreStage::Sync,
+            BackupRestoreStage::Publish,
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let source_path = directory.path().join("source.avs");
+            let destination = directory.path().join("injected-backup.avs");
+            let source =
+                Store::create(&source_path, "Injected backup", test_project_config()).unwrap();
+            let before = source.info().unwrap();
+
+            let result = source.backup_to_with_hook(&destination, |current| {
+                if current == stage {
+                    Err(CoreError::InvalidCommand("injected backup failure".into()))
+                } else {
+                    Ok(())
+                }
+            });
+
+            assert!(result.is_err(), "stage {stage:?} should fail");
+            assert!(!destination.exists(), "stage {stage:?} published a backup");
+            assert_eq!(source.info().unwrap(), before);
+            assert_no_temp_files(directory.path(), ".backup.tmp");
+            source.close().unwrap();
+        }
+    }
+
+    #[test]
+    fn restore_failure_injection_cleans_temporary_files_and_preserves_backup() {
+        for stage in [
+            BackupRestoreStage::Copy,
+            BackupRestoreStage::Validation,
+            BackupRestoreStage::OpenValidation,
+            BackupRestoreStage::Sync,
+            BackupRestoreStage::Publish,
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let source_path = directory.path().join("source.avs");
+            let backup_path = directory.path().join("source-backup.avs");
+            let destination = directory.path().join("injected-restore.avs");
+            let source =
+                Store::create(&source_path, "Injected restore", test_project_config()).unwrap();
+            source.backup_to(&backup_path).unwrap();
+            source.close().unwrap();
+            let backup_before = fs::read(&backup_path).unwrap();
+
+            let result = Store::restore_from_with_hook(&backup_path, &destination, |current| {
+                if current == stage {
+                    Err(CoreError::InvalidCommand("injected restore failure".into()))
+                } else {
+                    Ok(())
+                }
+            });
+
+            assert!(result.is_err(), "stage {stage:?} should fail");
+            assert!(!destination.exists(), "stage {stage:?} published a restore");
+            assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+            assert_no_temp_files(directory.path(), ".restore.tmp");
+            assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_restore_report_published_file_when_directory_sync_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("published-backup.avs");
+        let restored_path = directory.path().join("published-restore.avs");
+        let source = Store::create(
+            &source_path,
+            "Published but not durable",
+            test_project_config(),
+        )
+        .unwrap();
+
+        let expected_backup_path = fs::canonicalize(directory.path())
+            .unwrap()
+            .join("published-backup.avs");
+        let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
+            if stage == BackupRestoreStage::DirectorySync {
+                Err(CoreError::InvalidCommand(
+                    "injected directory sync failure".into(),
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(
+            matches!(
+                backup_result,
+                Err(CoreError::PublishedButNotDurable { ref path, .. })
+                    if path == &expected_backup_path
+            ),
+            "unexpected backup result: {backup_result:?}"
+        );
+        assert!(backup_path.is_file());
+        let backup_store = Store::open(&backup_path).unwrap();
+        backup_store.close().unwrap();
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        let expected_restored_path = fs::canonicalize(directory.path())
+            .unwrap()
+            .join("published-restore.avs");
+        let restore_result = Store::restore_from_with_hook(&backup_path, &restored_path, |stage| {
+            if stage == BackupRestoreStage::DirectorySync {
+                Err(CoreError::InvalidCommand(
+                    "injected directory sync failure".into(),
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(
+            matches!(
+                restore_result,
+                Err(CoreError::PublishedButNotDurable { ref path, .. })
+                    if path == &expected_restored_path
+            ),
+            "unexpected restore result: {restore_result:?}"
+        );
+        assert!(restored_path.is_file());
+        let restored_store = Store::open(&restored_path).unwrap();
+        restored_store.close().unwrap();
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+        source.close().unwrap();
+    }
+
+    #[test]
+    fn backup_and_restore_publication_never_clobber_racing_destinations() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("backup.avs");
+        let backup_race_bytes = b"racing backup destination".to_vec();
+        let source = Store::create(&source_path, "No-clobber race", test_project_config()).unwrap();
+
+        let backup_result = source.backup_to_with_hook(&backup_path, |stage| {
+            if stage == BackupRestoreStage::Publish {
+                fs::write(&backup_path, &backup_race_bytes)?;
+            }
+            Ok(())
+        });
+        assert!(backup_result.is_err());
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_race_bytes);
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        fs::remove_file(&backup_path).unwrap();
+        source.backup_to(&backup_path).unwrap();
+        source.close().unwrap();
+
+        let restore_path = directory.path().join("restored-race.avs");
+        let restore_race_bytes = b"racing restore destination".to_vec();
+        let backup_before = fs::read(&backup_path).unwrap();
+        let restore_result = Store::restore_from_with_hook(&backup_path, &restore_path, |stage| {
+            if stage == BackupRestoreStage::Publish {
+                fs::write(&restore_path, &restore_race_bytes)?;
+            }
+            Ok(())
+        });
+        assert!(restore_result.is_err());
+        assert_eq!(fs::read(&restore_path).unwrap(), restore_race_bytes);
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+    }
 
     #[test]
     fn media_locator_validation_uses_portable_path_rules() {
