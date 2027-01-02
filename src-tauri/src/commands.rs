@@ -398,3 +398,47 @@ pub fn media_availability(state: State<'_, AppState>, asset_id: String) -> Resul
         MediaAvailability::Unresolved => "unresolved",
     }.to_owned())
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use avs_core::time::frames_to_ticks;
+
+    #[test]
+    fn snapshot_exposes_database_config_and_frame_positions_from_rust_core() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("adapter.avs");
+        let config = ProjectConfig { fps_num: 25, fps_den: 1, sample_rate: 48_000 };
+        let mut store = Store::create(&path, "Adapter Test", config).unwrap();
+
+        let track = execute(&mut store, "Create track", vec![
+            Command::CreateTrackAuto { name: "V1".into() },
+        ]).unwrap().affected_entities.remove(0);
+        let asset = execute(&mut store, "Create asset", vec![
+            Command::CreateAssetAuto { name: "source.mp4".into() },
+        ]).unwrap().affected_entities.remove(0);
+        let rate = FrameRate::new(25, 1).unwrap();
+        execute(&mut store, "Create clip", vec![
+            Command::CreateClipAuto {
+                track_id: EntityId(track),
+                asset_id: EntityId(asset),
+                start_ticks: frames_to_ticks(50, rate).unwrap().get(),
+                source_in_ticks: frames_to_ticks(10, rate).unwrap().get(),
+                source_out_ticks: frames_to_ticks(110, rate).unwrap().get(),
+            },
+        ]).unwrap();
+
+        let result = snapshot(&store).unwrap();
+        assert_eq!(result.config.fps_num, 25);
+        assert_eq!(result.config.fps_den, 1);
+        assert_eq!(result.info.revision, 3);
+        let clip = result.entities.iter().find(|entity| entity.kind == "clip").unwrap();
+        assert_eq!(clip.start_frame, Some(50));
+        assert_eq!(clip.source_in_frame, Some(10));
+        assert_eq!(clip.source_out_frame, Some(110));
+        assert_eq!(result.undo_target, Some(3));
+        assert_eq!(result.redo_target, None);
+        store.close().unwrap();
+    }
+}
