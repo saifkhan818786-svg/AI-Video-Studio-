@@ -707,7 +707,7 @@ mod tests {
         store.save().unwrap();
         store.close().unwrap();
 
-        let mut reopened = Store::open(&path).unwrap();
+        let reopened = Store::open(&path).unwrap();
         let restored = snapshot(&reopened).unwrap();
         assert_eq!(
             restored
