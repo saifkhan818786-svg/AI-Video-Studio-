@@ -1,6 +1,5 @@
 import os
 import pathlib
-import socket
 import subprocess
 import time
 
@@ -27,17 +26,6 @@ class TauriOptions(BaseOptions):
 
     def to_capabilities(self):
         return self._caps.copy()
-
-
-def wait_for_port(host: str, port: int, timeout: int = 30) -> None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=1):
-                return
-        except OSError:
-            time.sleep(0.25)
-    raise TimeoutError(f"tauri-driver did not open {host}:{port}")
 
 
 def choose_native_path(path: pathlib.Path) -> None:
@@ -76,7 +64,9 @@ def main() -> None:
     driver = None
 
     try:
-        wait_for_port("127.0.0.1", 4444)
+        # Avoid probing the raw TCP socket: tauri-driver forwards arbitrary
+        # connections to WebKitWebDriver and an empty probe can disrupt startup.
+        time.sleep(2.0)
         options = TauriOptions()
         options.set_capability("tauri:options", {"application": str(APP)})
         driver = webdriver.Remote(
