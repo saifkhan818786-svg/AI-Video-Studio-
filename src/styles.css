@@ -22,3 +22,5 @@
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 .zoom-readout{min-width:30px;text-align:center;color:#cbd3e1;font-size:10px;font-variant-numeric:tabular-nums}
+
+.track-name-button{width:100%;text-align:left;background:transparent;border:0;font:inherit;cursor:pointer}.track-name-button:hover,.track-name-button.selected{background:#242b38}
