@@ -84,5 +84,7 @@ jobs:
         run: cargo build --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Generate platform icon variants
+        run: npm run tauri -- icon src-tauri/icons/icon.png
       - name: Tauri desktop build
         run: npm run tauri -- build
