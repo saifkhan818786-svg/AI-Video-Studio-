@@ -10,7 +10,9 @@ The Rust core in \`ai-video-studio-core-v0.1.5/\` owns the authoritative \`.avs\
 
 The desktop app is under active integration:
 - React editor workspace and media bin.
-- Tauri 2 commands own project create/open/close/save, asset linking, tracks, clips, trim/move/split, undo/redo, and backup/restore.
+- Tauri 2 commands own project create/open/close/save, asset linking, track creation/renaming, clip creation/trim/move/split/deletion, undo/redo, and backup/restore.
+- Clip deletion is journaled and can be undone; track renaming is persisted through the same Rust command path.
+- Mobile-width web layouts expose Media and Inspector panels through working top-bar toggles; desktop remains the primary Tauri target.
 - The Save button and Ctrl+S explicitly flush the committed `.avs` database; each successful edit is already committed transactionally.
 - The UI reads snapshots from Rust and never accesses SQLite or the filesystem directly.
 - Timeline edits are submitted as integer frame positions; Rust converts them to the project's authoritative integer tick timebase.
