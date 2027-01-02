@@ -21,6 +21,7 @@ pub fn run() {
             commands::move_clip,
             commands::trim_clip,
             commands::split_clip,
+            commands::delete_entity,
             commands::undo_project,
             commands::redo_project,
             commands::backup_project,
