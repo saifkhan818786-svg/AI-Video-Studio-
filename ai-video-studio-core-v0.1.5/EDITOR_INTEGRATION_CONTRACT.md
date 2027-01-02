@@ -154,6 +154,17 @@ show its path and must not blindly retry as though nothing was published.
 5. On revision/history conflict, refresh state and explain that the project
    changed; do not retry with a guessed revision.
 
+## System-origin mutation policy
+
+All project-content mutations submitted through `Store::execute` are recorded
+as ordinary editable journal entries and participate in Undo/Redo, regardless
+of whether the origin is `Ui`, `Ai`, or `System`. There is no supported
+non-undoable system-origin project-content mutation path in this core. Startup
+metadata and clean-shutdown bookkeeping are internal lifecycle metadata, not
+user-content edits. Any future non-undoable maintenance operation must use a
+separate explicit API and add a reviewed journal/recovery policy before it is
+introduced; do not bypass the command engine or mutate entity rows directly.
+
 ## Explicit non-goals of this contract
 
 This core does not yet provide media probing, thumbnail/waveform generation,
