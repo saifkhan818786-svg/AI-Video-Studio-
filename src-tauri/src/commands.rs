@@ -81,7 +81,6 @@ pub struct CommandReceiptDto {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupReceiptDto {
-    path: String,
     project_id: String,
     captured_revision: i64,
     schema_version: i64,
@@ -514,7 +513,6 @@ pub fn backup_project(
         .backup_to(Path::new(&destination))
         .map_err(|e| e.to_string())?;
     Ok(BackupReceiptDto {
-        path: receipt.path.to_string_lossy().into_owned(),
         project_id: receipt.project_id,
         captured_revision: receipt.captured_revision,
         schema_version: receipt.schema_version,
