@@ -39,7 +39,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@1.89.0
         with:
           components: rustfmt, clippy
       - name: Record toolchain versions
@@ -55,6 +56,8 @@ jobs:
           python tests/b2_dry_run_reference.py
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Check all targets
+        run: cargo check --locked --all-targets
       - name: Run Rust unit and integration tests
         run: cargo test --locked --all-targets
       - name: Run Clippy
