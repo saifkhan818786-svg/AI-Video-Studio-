@@ -22,6 +22,7 @@ function App() {
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [clipDurationFrames, setClipDurationFrames] = useState(125);
   const [aiOpen, setAiOpen] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<"media" | "inspector" | null>(null);
 
   const tracks = useMemo(() => project?.entities.filter(item => item.kind === "track") ?? [], [project]);
   const assets = useMemo(() => project?.entities.filter(item => item.kind === "asset") ?? [], [project]);
@@ -206,12 +207,14 @@ function App() {
         <button onClick={saveProject} disabled={!project || busy}><Save size={16} /> Save</button>
         <button onClick={makeBackup} disabled={!project || busy}><HardDriveDownload size={16} /> Backup</button>
         <button onClick={restoreBackup} disabled={!!project || busy}>Restore</button>
+        <button className="mobile-only" aria-controls="project-media-panel" aria-expanded={mobilePanel === "media"} onClick={() => setMobilePanel(value => value === "media" ? null : "media")}>Media</button>
+        <button className="mobile-only" aria-controls="project-inspector-panel" aria-expanded={mobilePanel === "inspector"} onClick={() => setMobilePanel(value => value === "inspector" ? null : "inspector")}>Inspect</button>
         <button className="ai-button" aria-expanded={aiOpen} aria-controls="ai-assistant-panel" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
       </div>
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><X size={16} /></button></div>}
     <section className="workspace">
-      <aside className="media-panel">
+      <aside id="project-media-panel" className={"media-panel " + (mobilePanel === "media" ? "mobile-panel-open" : "")}>
         <div className="panel-title"><span>PROJECT MEDIA</span><button onClick={importMedia} disabled={!project || busy}><Import size={15} /> Import</button></div>
         {!project ? <div className="empty-state"><FolderOpen size={28} /><b>Open a project first</b><p>Your media bin will appear here.</p></div> : <>
           <div className="media-count">{assets.length} media assets</div>
@@ -250,7 +253,7 @@ function App() {
         </section>
       </section>
 
-      <aside className="inspector">
+      <aside id="project-inspector-panel" className={"inspector " + (mobilePanel === "inspector" ? "mobile-panel-open" : "")}>
         <div className="panel-title"><span>INSPECTOR</span><Settings2 size={16} /></div>
         {!selected ? <div className="empty-state"><Layers3 size={25} /><b>Nothing selected</b><p>Select a media item or timeline clip to inspect it.</p></div> : selected.kind === "clip" ?
           <div className="inspector-content"><b>Clip properties</b>
