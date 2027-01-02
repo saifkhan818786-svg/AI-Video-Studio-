@@ -219,6 +219,23 @@ impl Store {
         read_project_info(&self.connection)
     }
 
+    /// Return the immutable sequence configuration stored in the authoritative project database.
+    pub fn config(&self) -> Result<ProjectConfig> {
+        self.connection
+            .query_row(
+                "SELECT fps_num, fps_den, sample_rate FROM project WHERE singleton_id = 1",
+                [],
+                |row| {
+                    Ok(ProjectConfig {
+                        fps_num: row.get(0)?,
+                        fps_den: row.get(1)?,
+                        sample_rate: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(Into::into)
+    }
+
     /// Return the edit revision that can be undone next, if any.
     ///
     /// This is read-only and does not change the project revision or journal.
