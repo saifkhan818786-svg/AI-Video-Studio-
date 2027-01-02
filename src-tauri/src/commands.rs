@@ -838,6 +838,11 @@ mod tests {
         .unwrap();
 
         let online = snapshot(&store).unwrap();
+        let serialized_snapshot = serde_json::to_string(&online).unwrap();
+        assert!(
+            !serialized_snapshot.contains(media_path.to_string_lossy().as_ref()),
+            "Tauri snapshot must not expose the raw external media path"
+        );
         let asset = online
             .entities
             .iter()
