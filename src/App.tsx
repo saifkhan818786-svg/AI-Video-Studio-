@@ -134,6 +134,12 @@ function App() {
     if (result) await refresh();
   };
 
+  const deleteSelectedClip = async () => {
+    if (!selected || selected.kind !== "clip") return;
+    const result = await run<Receipt>("Clip deleted · undo is available", () => invoke<Receipt>("delete_entity", { entityId: selected.id }));
+    if (result) { setSelectedId(null); await refresh(); }
+  };
+
   const renameSelectedTrack = async () => {
     if (!selected || selected.kind !== "track") return;
     const name = String((document.getElementById("track-name") as HTMLInputElement | null)?.value ?? "").trim();
@@ -272,6 +278,7 @@ function App() {
             <label>Source out (frames)<input id="source-out-frame" type="number" min="1" defaultValue={selected.sourceOutFrame ?? 125} key={selected.id + "-out-" + selected.sourceOutFrame} /></label>
             <button className="primary-wide" onClick={() => void applyTrim()} disabled={busy}>Apply trim</button>
             <button className="secondary-wide" onClick={() => void splitSelected()} disabled={busy || playheadFrame <= (selected.startFrame ?? 0) || playheadFrame >= (selected.startFrame ?? 0) + Math.max(1, (selected.sourceOutFrame ?? 0) - (selected.sourceInFrame ?? 0))}><Scissors size={15} /> Split at playhead</button>
+            <button className="danger-wide" onClick={() => void deleteSelectedClip()} disabled={busy}>Delete clip</button>
             <small>Edits are committed through the Rust journal and can be undone.</small>
           </div> : selected.kind === "track" ?
           <div className="inspector-content"><b>Track properties</b>
