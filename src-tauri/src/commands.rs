@@ -98,7 +98,7 @@ fn project_lock<'a>(
         .map_err(|_| "project state lock is poisoned".to_owned())
 }
 
-fn require_store<'a>(guard: &'a mut Option<Store>) -> Result<&'a mut Store, String> {
+fn require_store(guard: &mut Option<Store>) -> Result<&mut Store, String> {
     guard
         .as_mut()
         .ok_or_else(|| "No project is open".to_owned())
