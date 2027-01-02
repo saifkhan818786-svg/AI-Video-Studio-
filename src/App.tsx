@@ -122,7 +122,7 @@ function App() {
     if (!selected || selected.kind !== "clip") return;
     const sourceInFrame = Number((document.getElementById("source-in-frame") as HTMLInputElement | null)?.value);
     const sourceOutFrame = Number((document.getElementById("source-out-frame") as HTMLInputElement | null)?.value);
-    if (!Number.isSafeInteger(sourceInFrame) || !Number.isSafeInteger(sourceOutFrame)) { setError("Trim values must be whole frame numbers."); return; }
+    if (!Number.isSafeInteger(sourceInFrame) || !Number.isSafeInteger(sourceOutFrame) || sourceInFrame < 0 || sourceOutFrame <= sourceInFrame) { setError("Trim requires whole frames, with source in at least zero and source out after source in."); return; }
     const result = await run<Receipt>("Clip trim saved", () => invoke<Receipt>("trim_clip", { clipId: selected.id, sourceInFrame, sourceOutFrame }));
     if (result) await refresh();
   };
@@ -234,7 +234,7 @@ function App() {
         <section className="timeline">
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
-              <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.max(1, Number(event.target.value) || 1))} /></label>
+              <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.min(1000000, Math.max(1, Math.floor(Number(event.target.value) || 1))))} /></label>
               <button type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
               <button type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
               <button onClick={addTrack} disabled={!project || busy}><Plus size={15} /> Track</button>
@@ -261,7 +261,7 @@ function App() {
             <label>Source in (frames)<input id="source-in-frame" type="number" min="0" defaultValue={selected.sourceInFrame ?? 0} key={selected.id + "-in-" + selected.sourceInFrame} /></label>
             <label>Source out (frames)<input id="source-out-frame" type="number" min="1" defaultValue={selected.sourceOutFrame ?? 125} key={selected.id + "-out-" + selected.sourceOutFrame} /></label>
             <button className="primary-wide" onClick={() => void applyTrim()} disabled={busy}>Apply trim</button>
-            <button className="secondary-wide" onClick={() => void splitSelected()} disabled={busy || playheadFrame <= (selected.startFrame ?? 0)}><Scissors size={15} /> Split at playhead</button>
+            <button className="secondary-wide" onClick={() => void splitSelected()} disabled={busy || playheadFrame <= (selected.startFrame ?? 0) || playheadFrame >= (selected.startFrame ?? 0) + Math.max(1, (selected.sourceOutFrame ?? 0) - (selected.sourceInFrame ?? 0))}><Scissors size={15} /> Split at playhead</button>
             <small>Edits are committed through the Rust journal and can be undone.</small>
           </div> : <div className="inspector-content"><b>{selected.kind === "asset" ? "Media asset" : "Track"}</b><p>{selected.name ?? selected.id}</p>{selected.kind === "asset" && <span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span>}</div>}
       </aside>
