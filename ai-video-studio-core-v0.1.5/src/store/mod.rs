@@ -2149,7 +2149,8 @@ mod tests {
         let blocked_parent = directory.path().join("not-a-directory");
         fs::write(&blocked_parent, b"regular file, not a directory").unwrap();
 
-        let source = Store::create(&source_path, "Filesystem failure", test_project_config()).unwrap();
+        let source =
+            Store::create(&source_path, "Filesystem failure", test_project_config()).unwrap();
         let source_before = source.info().unwrap();
         let source_bytes_before = fs::read(&source_path).unwrap();
         let backup_error = source.backup_to(blocked_parent.join("backup.avs"));
@@ -2161,12 +2162,10 @@ mod tests {
         source.backup_to(&backup_path).unwrap();
         source.close().unwrap();
         let backup_before = fs::read(&backup_path).unwrap();
-        let restore_error =
-            Store::restore_from(&backup_path, blocked_parent.join("restore.avs"));
+        let restore_error = Store::restore_from(&backup_path, blocked_parent.join("restore.avs"));
         assert!(restore_error.is_err());
         assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
         assert_no_temp_files(directory.path(), ".restore.tmp");
         assert_no_temp_files(directory.path(), ".restore.tmp.lock");
     }
-
 }
