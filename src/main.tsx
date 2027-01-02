@@ -30,10 +30,19 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren, ErrorBounda
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+async function bootstrap() {
+  // This frontend hook is included only in the dedicated CI acceptance build.
+  if (import.meta.env.VITE_AVS_WDIO === "1") {
+    await import("@wdio/tauri-plugin");
+  }
+
+  ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <App />
     </ErrorBoundary>
-  </React.StrictMode>
-);
+    </React.StrictMode>
+  );
+}
+
+void bootstrap();
