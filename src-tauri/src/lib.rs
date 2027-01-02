@@ -17,6 +17,7 @@ pub fn run() {
             commands::create_track,
             commands::rename_track,
             commands::import_media,
+            commands::relink_media,
             commands::create_clip,
             commands::move_clip,
             commands::trim_clip,
