@@ -11,14 +11,14 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/api": "2.11.6",
+    "@tauri-apps/plugin-dialog": "2.7.3",
     "lucide-react": "0.468.0",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.0.0",
+    "@tauri-apps/cli": "2.11.6",
     "@vitejs/plugin-react": "4.3.4",
     "@types/react": "18.3.18",
     "@types/react-dom": "18.3.5",
