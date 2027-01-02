@@ -102,9 +102,25 @@ impl Store {
             )?;
             verify_schema(&connection)?;
             connection.close().map_err(|(_, error)| error)?;
-            fs::File::open(&temporary)?.sync_all()?;
-            fs::hard_link(&temporary, &destination)?;
-            fs::remove_file(&temporary)?;
+            OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temporary)?
+                .sync_all()?;
+            // Windows does not reliably permit hard-link creation in all supported
+            // environments. Rename is atomic on the same volume and fails rather
+            // than replacing an existing destination on Windows.
+            #[cfg(windows)]
+            fs::rename(&temporary, &destination)?;
+            #[cfg(not(windows))]
+            {
+                fs::hard_link(&temporary, &destination)?;
+                fs::remove_file(&temporary)?;
+            }
+            // Opening a directory as a File is supported on Unix, but returns
+            // ACCESS_DENIED on Windows. Directory durability sync is best-effort
+            // only on platforms where std exposes it.
+            #[cfg(unix)]
             if let Ok(directory) = fs::File::open(parent) {
                 directory.sync_all()?;
             }
@@ -555,6 +571,10 @@ fn acquire_project_lock(project_path: &Path) -> Result<File> {
     match lock_file.try_lock_exclusive() {
         Ok(()) => Ok(lock_file),
         Err(error) if error.kind() == ErrorKind::WouldBlock => Err(CoreError::ProjectInUse),
+        // Windows reports a conflicting LockFileEx range as ERROR_LOCK_VIOLATION (33),
+        // rather than mapping it to std::io::ErrorKind::WouldBlock.
+        #[cfg(windows)]
+        Err(error) if error.raw_os_error() == Some(33) => Err(CoreError::ProjectInUse),
         Err(error) => Err(CoreError::Io(error)),
     }
 }
@@ -1303,64 +1323,57 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
 }
 
 fn validate_media_location_syntax(location: &MediaLocation) -> Result<()> {
-    let path = location.path.as_str();
-    if path.is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
-        return Err(CoreError::InvalidCommand("invalid media path".into()));
-    }
     match location.kind {
         MediaLocationKind::ProjectRelative => {
-            let parsed = Path::new(path);
-            if parsed.is_absolute()
-                || parsed.components().any(|component| {
-                    matches!(
-                        component,
-                        std::path::Component::ParentDir
-                            | std::path::Component::RootDir
-                            | std::path::Component::Prefix(_)
-                    )
-                })
-            {
-                return Err(CoreError::InvalidCommand(
-                    "project-relative media path must stay inside the project folder".into(),
-                ));
-            }
+            crate::media_path::normalize_project_relative(&location.path)?;
         }
         MediaLocationKind::ExternalAbsolute => {
-            if !Path::new(path).is_absolute() {
-                return Err(CoreError::InvalidCommand(
-                    "external media path must be absolute on this platform".into(),
-                ));
+            let parsed = crate::media_path::parse_external_absolute(&location.path)?;
+            let host_flavor = if cfg!(windows) {
+                crate::media_path::PathFlavor::Windows
+            } else {
+                crate::media_path::PathFlavor::Posix
+            };
+            match parsed {
+                crate::media_path::ParsedMediaPath::ExternalAbsolute { flavor, .. }
+                    if flavor == host_flavor => {}
+                _ => {
+                    return Err(CoreError::InvalidCommand(
+                        "external media path belongs to a different platform".into(),
+                    ));
+                }
             }
         }
     }
     Ok(())
 }
 
-fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<PathBuf> {
+fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Result<()> {
     validate_media_location_syntax(location)?;
-    let candidate = match location.kind {
+    match location.kind {
         MediaLocationKind::ProjectRelative => {
             let root = project_path.parent().unwrap_or_else(|| Path::new("."));
-            root.join(&location.path)
+            let safe_root = crate::safe_fs::SafeProjectMediaRoot::open(root)?;
+            let _file = safe_root.open_read(&location.path).map_err(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    CoreError::Io(error)
+                } else {
+                    CoreError::InvalidCommand(
+                        "project media path is inaccessible or escapes the project root".into(),
+                    )
+                }
+            })?;
         }
-        MediaLocationKind::ExternalAbsolute => PathBuf::from(&location.path),
-    };
-    let canonical = fs::canonicalize(&candidate)?;
-    if location.kind == MediaLocationKind::ProjectRelative {
-        let root = fs::canonicalize(project_path.parent().unwrap_or_else(|| Path::new(".")))?;
-        if !canonical.starts_with(root) {
-            return Err(CoreError::InvalidCommand(
-                "media path resolves outside the project folder".into(),
-            ));
+        MediaLocationKind::ExternalAbsolute => {
+            let file = fs::File::open(PathBuf::from(&location.path))?;
+            if !file.metadata()?.is_file() {
+                return Err(CoreError::InvalidCommand(
+                    "media path must point to a regular file".into(),
+                ));
+            }
         }
     }
-    let metadata = fs::metadata(&canonical)?;
-    if !metadata.is_file() {
-        return Err(CoreError::InvalidCommand(
-            "media path must point to a regular file".into(),
-        ));
-    }
-    Ok(canonical)
+    Ok(())
 }
 
 fn validate_media_location_file(project_path: &Path, location: &MediaLocation) -> Result<()> {
@@ -1390,6 +1403,74 @@ fn now_ms() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_locator_validation_uses_portable_path_rules() {
+        let relative = MediaLocation {
+            kind: MediaLocationKind::ProjectRelative,
+            path: "Media\\Camera\\clip.mov".into(),
+        };
+        assert!(validate_media_location_syntax(&relative).is_ok());
+
+        for invalid in [
+            "../clip.mov",
+            "Media/../../clip.mov",
+            "Media/NUL.txt",
+            "Media/file:stream",
+        ] {
+            let location = MediaLocation {
+                kind: MediaLocationKind::ProjectRelative,
+                path: invalid.into(),
+            };
+            assert!(
+                validate_media_location_syntax(&location).is_err(),
+                "accepted unsafe project-relative path {invalid:?}"
+            );
+        }
+
+        let windows_absolute = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: "C:\\Media\\clip.mov".into(),
+        };
+        let posix_absolute = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: "/mnt/media/clip.mov".into(),
+        };
+        if cfg!(windows) {
+            assert!(validate_media_location_syntax(&windows_absolute).is_ok());
+            assert!(validate_media_location_syntax(&posix_absolute).is_err());
+        } else {
+            assert!(validate_media_location_syntax(&posix_absolute).is_ok());
+            assert!(validate_media_location_syntax(&windows_absolute).is_err());
+        }
+    }
+
+    #[test]
+    fn external_absolute_media_accepts_a_regular_file_outside_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let media_path = external.path().join("camera-original.mov");
+        std::fs::write(&media_path, b"video").unwrap();
+
+        let location = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: media_path.to_string_lossy().into_owned(),
+        };
+
+        assert!(resolve_media_location(&project.path().join("project.avs"), &location).is_ok());
+    }
+
+    #[test]
+    fn external_absolute_media_rejects_directories() {
+        let project = tempfile::tempdir().unwrap();
+        let external = tempfile::tempdir().unwrap();
+        let location = MediaLocation {
+            kind: MediaLocationKind::ExternalAbsolute,
+            path: external.path().to_string_lossy().into_owned(),
+        };
+
+        assert!(resolve_media_location(&project.path().join("project.avs"), &location).is_err());
+    }
 
     #[test]
     fn sqlite_autocommit_state_identifies_ambiguous_commit_outcomes() {

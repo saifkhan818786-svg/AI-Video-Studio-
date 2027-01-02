@@ -724,12 +724,53 @@ fn project_creation_never_replaces_existing_destination() {
 }
 
 #[test]
+fn writer_lock_child_process_probe() {
+    let Some(path) = std::env::var_os("AVS_LOCK_PROBE_PATH") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(path);
+    match std::env::var("AVS_LOCK_PROBE_MODE").as_deref() {
+        Ok("locked") => {
+            let result = Store::open(&path);
+            assert!(
+                matches!(result, Err(CoreError::ProjectInUse)),
+                "expected ProjectInUse, got: {:?}",
+                result.err()
+            );
+        }
+        Ok("unlocked") => {
+            Store::open(&path).unwrap().close().unwrap();
+        }
+        _ => panic!("invalid writer-lock probe mode"),
+    }
+}
+
+#[test]
 fn writer_lock_is_exclusive_and_stale_lock_files_do_not_block_reopen() {
+    use std::process::Command as ProcessCommand;
+
     let temp = tempdir().unwrap();
     let path = temp.path().join("locked.avs");
     let active = Store::create(&path, "Locked", config()).unwrap();
-    assert!(matches!(Store::open(&path), Err(CoreError::ProjectInUse)));
+    let run_probe = |mode: &str| {
+        let status = ProcessCommand::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("writer_lock_child_process_probe")
+            .arg("--nocapture")
+            .env("AVS_LOCK_PROBE_PATH", &path)
+            .env("AVS_LOCK_PROBE_MODE", mode)
+            .status()
+            .unwrap();
+        assert!(status.success(), "writer-lock child probe failed: {mode}");
+    };
+
+    // LockFileEx and flock have process-level semantics that differ from
+    // opening a second handle in the same process. Verify exclusivity from
+    // a separate process on every supported operating system.
+    run_probe("locked");
     active.close().unwrap();
+    run_probe("unlocked");
+
     let reopened = Store::open(&path).unwrap();
     assert_eq!(reopened.info().unwrap().name, "Locked");
     reopened.close().unwrap();

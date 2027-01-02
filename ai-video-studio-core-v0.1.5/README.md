@@ -38,26 +38,46 @@ was not implemented or tested.
 - Transaction commit/rollback outcome reconciliation for ambiguous SQLite errors.
 - Read-only entity lookup and stable entity listing APIs for future timeline and
   media-bin UI consumers; reads do not change the project revision or journal.
+- Undoable asset media locators, explicit project-relative vs external-absolute
+  path kinds, relinking/clearing commands, and missing-file availability checks.
+- Portable lexical media-path parsing: both slash styles are normalized for
+  project-relative paths; traversal, Windows device names, ADS syntax, and
+  unsupported path forms are rejected on every host.
+- Initial capability-based SafeFs slice: `SafeProjectMediaRoot` opens the trusted
+  project directory once and exposes read-only, handle-relative opens for
+  project-managed media. Tests cover in-root reads, traversal, directories,
+  Unix/Windows symlink containment, and a Unix symlink target ending in a
+  separator. These are targeted regression cases, not proof of universal
+  race-free behaviour on every filesystem.
+- Project-relative availability/relink validation now opens through
+  `SafeProjectMediaRoot`; external-absolute paths still use an ambient file
+  open because they intentionally refer outside the project directory. Tests
+  confirm external regular files are accepted and directories are rejected.
 - BEGIN IMMEDIATE transactions, pre-commit foreign_key_check, rollback on
   validation/SQL errors, and no-op batch rejection without a revision change.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
   point values; SQL triggers enforce those constraints on both insert and update.
 - Integer-only timeline limits and timebase conversion.
 - Python validation scripts plus Rust unit and filesystem-backed integration
-  tests; GitHub Actions verifies formatting, compilation, tests, and Clippy.
+  tests. The root GitHub Actions workflow checks formatting, compilation, tests,
+  and Clippy on Linux, Windows, and macOS.
 
 ## Known gaps (not represented as complete)
 
 The Rust core is still a storage/command foundation, not a usable video editor.
-It has no media file path or relinking model, media metadata/probing, safe media
-file operations, thumbnail or waveform cache, proxy generation, playback/preview,
-render/export pipeline, Tauri bindings, or React timeline/media-bin UI. The
-read-only entity API is the first boundary intended for those future UI consumers.
+The SafeFs layer is an initial read-only project-relative slice. External-
+absolute media access still uses ambient file access, and the preview/render
+pipeline does not yet consume persistent safe file handles. It has no media
+metadata/probing, thumbnail or waveform cache, proxy generation, playback/preview,
+render/export pipeline, Tauri bindings, or React timeline/media-bin UI.
 
-Further core hardening remains: backup/restore contract, project-size warning,
-randomized model-based history tests, Windows locking validation, and a defined
-policy for non-undoable system-origin edits. WAL is not enabled. The .avs
-format and implementation remain provisional until these gaps are addressed.
+Further core hardening remains: add capability-scoped external-absolute access,
+managed-media write/move operations, Windows/macOS symlink and race tests,
+integrate retained safe file handles into future preview/render consumers,
+backup/restore contract, project-size warning, randomized model-based history
+tests, and a defined policy for non-undoable system-origin edits. WAL is not enabled.
+The .avs format and implementation remain provisional until these gaps are
+addressed.
 
 ## Build and verification
 
@@ -69,12 +89,12 @@ python tests/sql_validation_v3.py
 python tests/schema_fingerprint_reference.py
 python tests/b2_dry_run_reference.py
 cargo fmt --all -- --check
+cargo check --locked --all-targets
 cargo test --locked --all-targets
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-The included `.github/workflows/ci.yml` runs those same checks on pushes and
-pull requests touching this package. The repository also runs the checks from
-its root workflow. See `TEST_REPORT.md` for the recorded environment, result
-counts, and CI run. The downloadable archive has an adjacent `.sha256` sidecar;
-verify it with `sha256sum -c <archive>.sha256`.
+The repository root workflow runs those checks on Linux, Windows, and macOS.
+See `TEST_REPORT.md` for the recorded environment, result counts, and CI run.
+The downloadable archive has an adjacent `.sha256` sidecar; verify it with
+`sha256sum -c <archive>.sha256`.

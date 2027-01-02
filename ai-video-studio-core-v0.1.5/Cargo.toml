@@ -10,6 +10,7 @@ description = "SQLite-authoritative AI Video Studio core"
 path = "src/lib.rs"
 
 [dependencies]
+cap-std = "=3.4.6"
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
