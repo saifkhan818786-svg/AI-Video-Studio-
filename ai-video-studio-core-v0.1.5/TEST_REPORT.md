@@ -1,32 +1,37 @@
 # Verification report
 
-Status: GitHub-hosted verification passed on Linux, Windows, and macOS.
+Status: **PASS on Linux, Windows, and macOS** for the Part 1 Rust core hardening commit.
 
-The latest cross-platform run verified commit `c2f303c8fef09506be74416e0fde4c56a5889d06`
-on 2026-12-30. All three required jobs completed successfully:
-https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/52725384496
+- Exact verified commit: `d42d69a518d8e9f3d688b770e3b96dd925c188f4`
+- GitHub Actions run: [#53262203241](https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/53262203241)
+- Matrix: `ubuntu-latest`, `windows-latest`, `macos-26-intel`
+- Rust toolchain: 1.85.1
+- Result: all three jobs completed successfully.
 
-The run executed the ordered Python and Rust verification suite, including
-formatting, Clippy with warnings denied, Cargo check, tests, and build. Rust
-test suites reported zero failures on all three platforms. Platform-specific
-test counts differ because Unix and Windows filesystem tests are conditionally
-compiled.
+Each platform passed, in workflow order:
 
-Earlier local/hosted environment records below are historical and do not replace
-the latest three-platform result.
+1. Python SQL validation — 83 assertions.
+2. Schema fingerprint/tamper checks.
+3. B2 deferred-foreign-key dry-run/commit reference — 10 checks.
+4. `cargo fmt --all -- --check`.
+5. `cargo clippy --locked --all-targets -- -D warnings`.
+6. `cargo check --locked --all-targets`.
+7. `cargo test --locked --all-targets`.
+8. `cargo build --locked --all-targets`.
 
-| Suite | Command | Result |
-|---|---|---|
-| SQL validation | `python3 tests/sql_validation_v3.py` | Local 75 assertions passed; hosted 75 passed on SQLite 3.46.1 |
-| Schema baseline and tamper tests | `python3 tests/schema_fingerprint_reference.py` | 6 checks passed; fingerprint `b9e451043fa0ce4c724c2972d2f987ce14794bf48ff26be04360c3d76eb4c9f2` |
-| B2 dry-run/commit reference | `python3 tests/b2_dry_run_reference.py` | Local 10 checks passed; hosted 10 passed on SQLite 3.46.1 |
-| Rust unit and integration | `cargo test --locked --all-targets` | Local and hosted 20 passed (13 unit, 7 integration), 0 failed |
-| Formatting | `cargo fmt --all -- --check` | Local and hosted passed |
-| Clippy | `cargo clippy --locked --all-targets -- -D warnings` | Local and hosted passed with warnings denied |
+Linux Rust test counts on this exact commit:
+- 39 unit tests passed.
+- 26 core integration tests passed.
+- 3 history-query/model-based tests passed.
+- 0 failures.
 
-Final local and hosted test failures: 0. GitHub annotated a non-blocking Node.js
-20 deprecation warning for checkout/setup-python; the runner forced Node.js 24.
-Two later push-triggered workflow runs concluded `action_required` without jobs;
-the workflow was then manually dispatched and completed successfully on the
-final implementation commit. The SHA-256 checksum is supplied alongside the
-distributable archive.
+The tests include backup/restore stage-failure injection, real filesystem parent-type failures, no-clobber races, post-publication durability reporting, media capability containment, retained media handles, and a deterministic 300-operation Undo/Redo model sequence.
+
+Earlier failed runs on intermediate commits are historical and superseded by the exact successful run above. No local Windows laptop work was performed.
+
+## Remaining limitations (not a passing-test claim)
+
+- Disk-full and forced process-termination recovery are not deterministically reproduced in hosted CI.
+- Managed-media write/move operations and preview/render consumption of retained file handles are future integration work.
+- WAL remains disabled; if enabled, backup coverage must be expanded for WAL-resident commits.
+- Independent Saniya QA and ordered PR-chain integration are still separate completion gates.

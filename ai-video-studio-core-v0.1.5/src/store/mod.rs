@@ -219,6 +219,36 @@ impl Store {
         read_project_info(&self.connection)
     }
 
+    /// Return the edit revision that can be undone next, if any.
+    ///
+    /// This is read-only and does not change the project revision or journal.
+    /// The returned revision must be passed to `undo` together with the
+    /// current project revision from `info`.
+    pub fn next_undo_revision(&self) -> Result<Option<i64>> {
+        self.connection
+            .query_row(
+                "SELECT MAX(rev) FROM journal WHERE kind = 'edit' AND undo_state = 'applied'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
+    /// Return the edit revision that can be redone next, if any.
+    ///
+    /// This is read-only and does not change the project revision or journal.
+    /// The returned revision must be passed to `redo` together with the
+    /// current project revision from `info`.
+    pub fn next_redo_revision(&self) -> Result<Option<i64>> {
+        self.connection
+            .query_row(
+                "SELECT MIN(rev) FROM journal WHERE kind = 'edit' AND undo_state = 'undone'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(Into::into)
+    }
+
     /// Read one entity without changing the project revision or journal.
     pub fn get_entity(&self, id: &EntityId) -> Result<Option<EntitySnapshot>> {
         validate_entity_id(id)?;
@@ -252,6 +282,37 @@ impl Store {
             snapshots.push(entity_snapshot(record?)?);
         }
         Ok(snapshots)
+    }
+
+    /// Open an asset's media as a retained, read-only capability handle.
+    ///
+    /// Project-relative files are constrained to the project directory.
+    /// External absolute files are opened relative to their selected parent
+    /// directory; the returned handle can be passed to preview/render workers
+    /// without reopening an ambient path.
+    pub fn open_asset_media(&self, asset_id: &EntityId) -> Result<cap_std::fs::File> {
+        validate_entity_id(asset_id)?;
+        let entity = require_entity(&self.connection, asset_id, "asset")?;
+        let data = parse_strict_json(&entity.data_json)?;
+        let Some(value) = data.get("media_location") else {
+            return Err(CoreError::InvalidCommand(
+                "asset has no linked media file".into(),
+            ));
+        };
+        let location: MediaLocation = serde_json::from_value(value.clone())?;
+        validate_media_location_syntax(&location)?;
+
+        match location.kind {
+            MediaLocationKind::ProjectRelative => {
+                let root = self.path.parent().unwrap_or_else(|| Path::new("."));
+                crate::safe_fs::SafeProjectMediaRoot::open(root)?
+                    .open_read(&location.path)
+                    .map_err(Into::into)
+            }
+            MediaLocationKind::ExternalAbsolute => {
+                crate::safe_fs::open_external_read(&location.path).map_err(Into::into)
+            }
+        }
     }
 
     /// Inspect an asset's current locator without changing project state.
@@ -1710,12 +1771,7 @@ fn resolve_media_location(project_path: &Path, location: &MediaLocation) -> Resu
             })?;
         }
         MediaLocationKind::ExternalAbsolute => {
-            let file = fs::File::open(PathBuf::from(&location.path))?;
-            if !file.metadata()?.is_file() {
-                return Err(CoreError::InvalidCommand(
-                    "media path must point to a regular file".into(),
-                ));
-            }
+            let _file = crate::safe_fs::open_external_read(&location.path)?;
         }
     }
     Ok(())
@@ -2083,5 +2139,33 @@ mod tests {
                 .unwrap(),
             "test"
         );
+    }
+
+    #[test]
+    fn backup_and_restore_real_filesystem_parent_errors_leave_no_partial_outputs() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("source-backup.avs");
+        let blocked_parent = directory.path().join("not-a-directory");
+        fs::write(&blocked_parent, b"regular file, not a directory").unwrap();
+
+        let source =
+            Store::create(&source_path, "Filesystem failure", test_project_config()).unwrap();
+        let source_before = source.info().unwrap();
+        let source_bytes_before = fs::read(&source_path).unwrap();
+        let backup_error = source.backup_to(blocked_parent.join("backup.avs"));
+        assert!(backup_error.is_err());
+        assert_eq!(source.info().unwrap(), source_before);
+        assert_eq!(fs::read(&source_path).unwrap(), source_bytes_before);
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        source.backup_to(&backup_path).unwrap();
+        source.close().unwrap();
+        let backup_before = fs::read(&backup_path).unwrap();
+        let restore_error = Store::restore_from(&backup_path, blocked_parent.join("restore.avs"));
+        assert!(restore_error.is_err());
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
     }
 }

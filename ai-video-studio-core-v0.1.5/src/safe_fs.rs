@@ -187,3 +187,150 @@ mod tests {
         assert!(root.open_read("Media/External/secret.mov").is_err());
     }
 }
+
+/// Open an explicitly selected external media file through a directory capability.
+///
+/// The parent directory is treated as the user's approved external root. The
+/// final component is opened relative to that root, so a final symlink cannot
+/// redirect the open outside the selected parent directory. The returned file
+/// handle can be retained by preview/render consumers instead of reopening an
+/// ambient path later.
+pub fn open_external_read(path: &str) -> io::Result<File> {
+    let parsed = crate::media_path::parse_external_absolute(path)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid external media path"))?;
+    let crate::media_path::ParsedMediaPath::ExternalAbsolute { flavor, .. } = parsed else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path must be absolute",
+        ));
+    };
+    let host_flavor = if cfg!(windows) {
+        crate::media_path::PathFlavor::Windows
+    } else {
+        crate::media_path::PathFlavor::Posix
+    };
+    if flavor != host_flavor {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path belongs to a different platform",
+        ));
+    }
+
+    let requested = std::path::Path::new(path);
+    let parent = requested.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path has no parent",
+        )
+    })?;
+    let filename = requested.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path has no file name",
+        )
+    })?;
+    let directory = Dir::open_ambient_dir(parent, ambient_authority())?;
+    let file = directory.open(filename)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "external media path must identify a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(unix)]
+#[test]
+fn external_media_open_rejects_final_symlink_escape() {
+    use std::os::unix::fs::symlink;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let outside_root = tempfile::tempdir().unwrap();
+    std::fs::write(outside_root.path().join("secret.mov"), b"outside").unwrap();
+    symlink(
+        outside_root.path().join("secret.mov"),
+        selected_root.path().join("escape.mov"),
+    )
+    .unwrap();
+
+    let path = selected_root.path().join("escape.mov");
+    let error = open_external_read(path.to_str().unwrap()).unwrap_err();
+    assert!(
+        matches!(
+            error.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidInput
+        ),
+        "unexpected error kind: {:?}",
+        error.kind()
+    );
+}
+
+#[test]
+fn external_media_open_reads_regular_files_and_rejects_directories() {
+    let selected_root = tempfile::tempdir().unwrap();
+    let media = selected_root.path().join("clip.mov");
+    std::fs::write(&media, b"video").unwrap();
+
+    let mut file = open_external_read(media.to_str().unwrap()).unwrap();
+    let mut contents = Vec::new();
+    use std::io::Read;
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"video");
+
+    assert!(open_external_read(selected_root.path().to_str().unwrap()).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn external_media_open_rejects_windows_file_symlink_escape() {
+    use std::os::windows::fs::symlink_file;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let outside_root = tempfile::tempdir().unwrap();
+    std::fs::write(outside_root.path().join("secret.mov"), b"outside").unwrap();
+    symlink_file(
+        outside_root.path().join("secret.mov"),
+        selected_root.path().join("escape.mov"),
+    )
+    .unwrap();
+
+    let path = selected_root.path().join("escape.mov");
+    assert!(open_external_read(path.to_str().unwrap()).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn external_media_open_permits_symlink_target_inside_selected_parent() {
+    use std::os::unix::fs::symlink;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let target = selected_root.path().join("target.mov");
+    std::fs::write(&target, b"inside").unwrap();
+    symlink("target.mov", selected_root.path().join("alias.mov")).unwrap();
+
+    let path = selected_root.path().join("alias.mov");
+    let mut file = open_external_read(path.to_str().unwrap()).unwrap();
+    let mut contents = Vec::new();
+    use std::io::Read;
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"inside");
+}
+
+#[cfg(windows)]
+#[test]
+fn external_media_open_permits_windows_file_symlink_inside_selected_parent() {
+    use std::os::windows::fs::symlink_file;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let target = selected_root.path().join("target.mov");
+    std::fs::write(&target, b"inside").unwrap();
+    symlink_file("target.mov", selected_root.path().join("alias.mov")).unwrap();
+
+    let path = selected_root.path().join("alias.mov");
+    let mut file = open_external_read(path.to_str().unwrap()).unwrap();
+    let mut contents = Vec::new();
+    use std::io::Read;
+    file.read_to_end(&mut contents).unwrap();
+    assert_eq!(contents, b"inside");
+}

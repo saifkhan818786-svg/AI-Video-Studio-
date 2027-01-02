@@ -54,14 +54,18 @@ coordination guarantee.
 
 ## Remaining requirements (not complete)
 
-1. Broaden failure-injection coverage beyond the deterministic stage hooks
-   (which now cover snapshot/copy, validation, normal-open validation, sync,
-   and publication boundaries) to include real filesystem errors such as
-   permission denial and disk-full where CI can reproduce them.
-2. Expand automated path/race coverage for Windows and macOS, including
-   destination races, path aliases, symlinked parents, and cleanup after
-   interruption. The active workflow now runs all three operating systems,
-   but platform-specific results still need to pass and be inspected.
+1. Deterministic stage hooks cover snapshot/copy, validation, normal-open
+   validation, sync, and publication boundaries. A real filesystem regression
+   now covers a non-directory parent for both backup and restore and verifies
+   source/backup preservation plus temporary-file cleanup. Disk-full and
+   platform-specific permission-denial conditions remain unverified because
+   hosted runners do not provide a deterministic portable way to induce them.
+2. Destination races, path aliases, and Unix symlinked-parent checks have
+   regression coverage. Project-relative symlink containment is tested on Unix
+   and Windows. External absolute final-symlink containment is tested on Unix
+   and Windows. These platform-specific tests still require successful CI on
+   all three operating systems and review of the actual results. Process-kill
+   interruption recovery is not yet simulated.
 4. Add broader backup-specific tests for concurrent readers and any future WAL
    mode. WAL is currently disabled; if enabled, test committed data still
    residing in WAL at snapshot time.
