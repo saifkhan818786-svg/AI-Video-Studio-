@@ -52,7 +52,6 @@ pub struct EntityDto {
     kind: String,
     parent_id: Option<String>,
     source_asset_id: Option<String>,
-    data: Value,
     name: Option<String>,
     start_frame: Option<i64>,
     source_in_frame: Option<i64>,
@@ -176,7 +175,6 @@ fn entity_dto(store: &Store, entity: EntitySnapshot, rate: FrameRate) -> Result<
         start_frame: read_frame("start_ticks")?,
         source_in_frame: read_frame("source_in_ticks")?,
         source_out_frame: read_frame("source_out_ticks")?,
-        data,
         media_status,
     })
 }
@@ -469,18 +467,16 @@ pub fn delete_entity(
 }
 
 #[tauri::command]
-pub fn undo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, String> {
+pub fn undo_project(
+    state: State<'_, AppState>,
+    target_revision: i64,
+    expected_revision: i64,
+) -> Result<CommandReceiptDto, String> {
     let mut guard = project_lock(&state)?;
-    let store = require_store(&mut guard)?;
-    let target = store
-        .next_undo_revision()
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Nothing to undo".to_owned())?;
-    let expected = store.info().map_err(|e| e.to_string())?.revision;
-    store
+    require_store(&mut guard)?
         .undo(
-            target,
-            expected,
+            target_revision,
+            expected_revision,
             &Uuid::new_v4().to_string(),
             CommandOrigin::Ui,
             "Undo",
@@ -490,18 +486,16 @@ pub fn undo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, Str
 }
 
 #[tauri::command]
-pub fn redo_project(state: State<'_, AppState>) -> Result<CommandReceiptDto, String> {
+pub fn redo_project(
+    state: State<'_, AppState>,
+    target_revision: i64,
+    expected_revision: i64,
+) -> Result<CommandReceiptDto, String> {
     let mut guard = project_lock(&state)?;
-    let store = require_store(&mut guard)?;
-    let target = store
-        .next_redo_revision()
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "Nothing to redo".to_owned())?;
-    let expected = store.info().map_err(|e| e.to_string())?.revision;
-    store
+    require_store(&mut guard)?
         .redo(
-            target,
-            expected,
+            target_revision,
+            expected_revision,
             &Uuid::new_v4().to_string(),
             CommandOrigin::Ui,
             "Redo",
