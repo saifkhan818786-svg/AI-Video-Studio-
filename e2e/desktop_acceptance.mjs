@@ -14,6 +14,7 @@ const artifacts = process.env.AVS_E2E_ARTIFACTS || "artifacts";
 fs.mkdirSync(artifacts, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let driver;
 
 async function installDialogBridge() {
   await driver.executeScript(
@@ -92,7 +93,6 @@ async function main() {
   );
   tauriDriver.stdout.pipe(driverLog);
   tauriDriver.stderr.pipe(driverLog);
-  let driver;
 
   try {
     // Do not probe the raw TCP socket: tauri-driver proxies connections to
