@@ -1,0 +1,89 @@
+name: Secure Part 2 Lockfile Handoff
+
+on:
+  workflow_run:
+    workflows: ["Part 2 Tauri Integration"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  commit-lockfile:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_branch == 'feature/part2-tauri-rust-integration' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download lockfile artifact from the completed CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: part2-package-lock
+          path: lockfile-artifact
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validate lockfile without executing repository code
+        shell: bash
+        run: |
+          test -f lockfile-artifact/package-lock.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const lock = JSON.parse(fs.readFileSync('lockfile-artifact/package-lock.json', 'utf8'));
+          if (lock.lockfileVersion !== 3) throw new Error('Expected lockfileVersion 3');
+          if (!lock.packages || !lock.packages['']) throw new Error('Missing root package metadata');
+          const root = lock.packages[''];
+          if (root.name !== 'ai-video-studio' || root.version !== '0.2.0') throw new Error('Unexpected package identity');
+          const expected = {
+            '@tauri-apps/api': '2.11.1',
+            '@tauri-apps/plugin-dialog': '2.7.3',
+            'lucide-react': '0.468.0',
+            'react': '18.3.1',
+            'react-dom': '18.3.1'
+          };
+          for (const [name, version] of Object.entries(expected)) {
+            if (root.dependencies?.[name] !== version) throw new Error('Unexpected dependency: ' + name);
+          }
+          const dev = {
+            '@tauri-apps/cli': '2.11.4',
+            '@vitejs/plugin-react': '4.3.4',
+            '@types/react': '18.3.18',
+            '@types/react-dom': '18.3.5',
+            'typescript': '5.7.3',
+            'vite': '6.4.6'
+          };
+          for (const [name, version] of Object.entries(dev)) {
+            if (root.devDependencies?.[name] !== version) throw new Error('Unexpected devDependency: ' + name);
+          }
+          console.log('Validated lockfile entries:', Object.keys(lock.packages).length);
+          NODE
+
+      - name: Checkout the exact PR head without running its code
+        uses: actions/checkout@v4
+        with:
+          ref: feature/part2-tauri-rust-integration
+          fetch-depth: 0
+
+      - name: Ensure artifact belongs to the current branch head
+        env:
+          EXPECTED_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+
+      - name: Commit only the validated lockfile
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp lockfile-artifact/package-lock.json package-lock.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfile already committed."
+            exit 0
+          fi
+          git commit -m "build: commit reproducible frontend lockfile"
+          git push origin HEAD:feature/part2-tauri-rust-integration
