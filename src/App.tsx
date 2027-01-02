@@ -9,7 +9,6 @@ type ProjectConfig = { fpsNum: number; fpsDen: number; sampleRate: number };
 type Entity = { id: string; kind: "asset" | "track" | "clip"; parentId: string | null; sourceAssetId: string | null; data: Record<string, unknown>; name: string | null; startFrame: number | null; sourceInFrame: number | null; sourceOutFrame: number | null; mediaStatus: string | null };
 type Snapshot = { info: ProjectInfo; config: ProjectConfig; entities: Entity[]; undoTarget: number | null; redoTarget: number | null };
 type Receipt = { transactionId: string; revision: number; affectedEntities: string[]; replayed: boolean };
-const timelineFrames = 750;
 const FILTERS = [{ name: "AI Video Studio project", extensions: ["avs"] }];
 const withAvsExtension = (path: string) => path.toLowerCase().endsWith(".avs") ? path : path + ".avs";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
