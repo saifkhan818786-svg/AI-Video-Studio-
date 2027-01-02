@@ -158,7 +158,7 @@ function App() {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const editingText = !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-      if (editingText) return;
+      if (editingText || busy) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault(); void saveProject();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -197,10 +197,10 @@ function App() {
   return <main className="app-shell">
     <header className="topbar">
       <div className="brand"><span className="brand-icon"><Clapperboard size={19} /></span><span>AI VIDEO <b>STUDIO</b></span><small>V1 · LOCAL</small></div>
-      <div className="project-heading"><strong>{project?.info.name ?? "No project open"}</strong>{project && <span>Revision {project.info.revision} · {project.config.fpsNum}/{project.config.fpsDen} FPS</span>}</div>
+      <div className="project-heading"><h1>{project?.info.name ?? "No project open"}</h1>{project && <span>Revision {project.info.revision} · {project.config.fpsNum}/{project.config.fpsDen} FPS</span>}</div>
       <div className="top-actions">
-        <button onClick={createProject} disabled={busy}><FilePlus2 size={16} /> New</button>
-        <button onClick={openProject} disabled={busy}><FolderOpen size={16} /> Open</button>
+        <button onClick={createProject} disabled={busy || !!project} title={project ? "Close the current project before creating another" : "Create a new project"}><FilePlus2 size={16} /> New</button>
+        <button onClick={openProject} disabled={busy || !!project} title={project ? "Close the current project before opening another" : "Open an existing project"}><FolderOpen size={16} /> Open</button>
         <button onClick={importMedia} disabled={!project || busy}><Import size={16} /> Import</button>
         <button onClick={closeProject} disabled={!project || busy}>Close</button>
         <button onClick={saveProject} disabled={!project || busy}><Save size={16} /> Save</button>
@@ -232,8 +232,8 @@ function App() {
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
               <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.max(1, Number(event.target.value) || 1))} /></label>
-              <button title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
-              <button title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
+              <button type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
+              <button type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
               <button onClick={addTrack} disabled={!project || busy}><Plus size={15} /> Track</button>
             </div>
           </div>
@@ -263,7 +263,7 @@ function App() {
           </div> : <div className="inspector-content"><b>{selected.kind === "asset" ? "Media asset" : "Track"}</b><p>{selected.name ?? selected.id}</p>{selected.kind === "asset" && <span className={"status-pill " + selected.mediaStatus}>{selected.mediaStatus ?? "unresolved"}</span>}</div>}
       </aside>
     </section>
-    <footer className="statusbar"><span className={project ? "status-dot good" : "status-dot"} />{notice}<span className="status-right">{project ? "LOCAL PROJECT · SQLITE AUTHORITATIVE" : "NO PROJECT"}{busy ? " · WORKING…" : ""}</span></footer>
+    <footer className="statusbar"><span className={project ? "status-dot good" : "status-dot"} /> <span role="status" aria-live="polite">{notice}</span><span className="status-right">{project ? "LOCAL PROJECT · SQLITE AUTHORITATIVE" : "NO PROJECT"}{busy ? " · WORKING…" : ""}</span></footer>
     {aiOpen && <div className="ai-panel" id="ai-assistant-panel" role="region" aria-label="AI assistant panel"><div><Sparkles size={17} /><b>AI Assistant</b><button onClick={() => setAiOpen(false)} aria-label="Close AI panel"><X size={16} /></button></div><h3>AI planning is not connected yet</h3><p>This milestone connects the editor UI to the local Rust project core. AI edit planning comes after media and timeline foundations.</p></div>}
   </main>;
 }
