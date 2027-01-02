@@ -77,8 +77,13 @@ function App() {
     if (!paths) return;
     const list = Array.isArray(paths) ? paths : [paths];
     await run("Media linked to this project", async () => {
-      for (const path of list) await invoke<Receipt>("import_media", { path });
-      await refresh();
+      try {
+        for (const path of list) await invoke<Receipt>("import_media", { path });
+      } finally {
+        // Import is currently one transaction per file. Refresh even if a
+        // later file fails, so earlier successful imports remain visible.
+        await refresh();
+      }
     });
   };
 
@@ -106,7 +111,10 @@ function App() {
 
   const moveClip = async (clip: Entity, trackId: string, startFrame: number) => {
     const result = await run<Receipt>("Clip moved", () => invoke<Receipt>("move_clip", { clipId: clip.id, trackId, startFrame: Math.max(0, startFrame) }));
-    if (result) await refresh();
+    // The inspector edits optimistically; always reload Rust's authoritative
+    // snapshot so rejected moves cannot leave a false position on screen.
+    await refresh();
+    return result;
   };
 
   const applyTrim = async () => {
