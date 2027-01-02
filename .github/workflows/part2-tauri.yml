@@ -32,7 +32,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -88,5 +88,19 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
       - name: Tauri desktop build
         run: npm run tauri -- build
-
-# The validated lockfile artifact is handed off by the guarded workflow on main.
+      - name: Linux native-window startup smoke test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          test -x src-tauri/target/release/ai-video-studio
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime" GDK_BACKEND=x11 ./src-tauri/target/release/ai-video-studio
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "Desktop app exited before the smoke-test window; status=$status"
+            exit 1
+          fi
+          echo "Tauri native window remained alive for the 15-second startup smoke test."
