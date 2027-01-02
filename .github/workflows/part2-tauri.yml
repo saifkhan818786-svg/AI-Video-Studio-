@@ -1,0 +1,106 @@
+name: Part 2 Tauri Integration
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "src-tauri/**"
+      - "package.json"
+      - "package-lock.json"
+      - "index.html"
+      - "tsconfig.json"
+      - "vite.config.ts"
+      - ".github/workflows/part2-tauri.yml"
+      - "ai-video-studio-core-v0.1.5/**"
+permissions:
+  contents: read
+
+concurrency:
+  group: part2-tauri-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@1.85.1
+        with:
+          components: rustfmt, clippy
+      - name: Generate reproducible frontend lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Install frontend dependencies from lockfile
+        run: npm ci
+      - name: Upload generated frontend lockfile for repository commit
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: part2-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Frontend security audit
+        run: npm audit --audit-level=high
+      - name: Frontend production build
+        run: npm run build
+      - name: Generate platform icon variants
+        run: npx tauri icon src-tauri/icons/icon.svg
+      - name: Core SQL and schema regression checks
+        working-directory: ai-video-studio-core-v0.1.5
+        run: |
+          python tests/sql_validation_v3.py
+          python tests/schema_fingerprint_reference.py
+          python tests/b2_dry_run_reference.py
+      - name: Core Rust formatting
+        run: cargo fmt --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml -- --check
+      - name: Core Rust Clippy
+        run: cargo clippy --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets -- -D warnings
+      - name: Core Rust check
+        run: cargo check --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
+      - name: Core Rust tests
+        run: cargo test --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
+      - name: Core Rust build
+        run: cargo build --manifest-path ai-video-studio-core-v0.1.5/Cargo.toml --all-targets
+      - name: Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - name: Rust Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Tauri cargo check
+        run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Tauri cargo build
+        run: cargo build --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+      - name: Tauri desktop build
+        run: npm run tauri -- build
+      - name: Linux native-window startup smoke test
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          test -x src-tauri/target/release/ai-video-studio
+          mkdir -p "$RUNNER_TEMP/xdg-runtime"
+          chmod 700 "$RUNNER_TEMP/xdg-runtime"
+          set +e
+          timeout --signal=TERM --kill-after=5s 15s xvfb-run -a env XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg-runtime" GDK_BACKEND=x11 ./src-tauri/target/release/ai-video-studio
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "Desktop app exited before the smoke-test window; status=$status"
+            exit 1
+          fi
+          echo "Tauri native window remained alive for the 15-second startup smoke test."

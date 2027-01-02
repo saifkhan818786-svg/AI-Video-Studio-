@@ -1,8 +1,8 @@
 # Editor Integration Contract (Core v0.1.5)
 
-Status: implementation-facing contract for the first Tauri/UI adapter. This
-document describes the existing Rust API and the read-only history queries
-added for editor controls. It does not claim that a Tauri bridge exists.
+Status: implementation-facing contract for the first Tauri 2/UI adapter. This
+document describes the Rust API and the desktop command bridge implemented in
+Part 2. Later preview, render, and AI services remain outside this contract.
 
 ## Authority and ownership
 
@@ -17,13 +17,17 @@ added for editor controls. It does not claim that a Tauri bridge exists.
 
 ## Project lifecycle
 
-Use these Rust operations through a future Tauri command adapter:
+The Tauri command adapter exposes these Rust-owned operations:
 
 - `Store::create(path, name, ProjectConfig)` creates a new `.avs` project.
 - `Store::open(path)` opens an existing project and acquires its exclusive
   project lock. A second writer must receive the project-in-use error.
 - `Store::info()` returns project identity, name, revision, ID allocator state,
   and clean-shutdown state.
+- `Store::config()` returns the authoritative sequence frame rate and audio
+  sample rate from the SQLite project.
+- `Store::save()` flushes the committed project file and its parent directory
+  before the UI reports an explicit Save success.
 - `Store::close(self)` marks clean shutdown and releases the project lock.
 - `Store::backup_to(destination)` creates a validated new-destination backup.
 - `Store::restore_from(backup, destination)` restores to a new destination;
@@ -44,7 +48,9 @@ application state. Tauri setup/teardown must own the Store lifecycle.
 - `next_undo_revision()` returns the exact next editable journal revision for
   Undo, or `None`.
 - `next_redo_revision()` returns the exact next editable journal revision for
-  Redo, or `None`.
+  Redo, or `None`. 
+- `config()` and `save()` expose sequence configuration and explicit durable
+  save without allowing the UI to access SQLite or the filesystem.
 
 The history target queries are read-only. Pair the returned target revision with
 `Store::info().revision` when calling Undo/Redo. A stale target or revision
@@ -89,8 +95,9 @@ advance the revision or write history.
 - Supported sequence rates are the exact eight rates defined in
   `src/time.rs`; unsupported rates must be rejected.
 - Never use JavaScript floating-point seconds as authoritative timeline values.
-- If the UI displays seconds or frame labels, derive them from integer ticks and
-  the project's validated frame rate. Send integer ticks back to Rust.
+- The Part 2 UI sends integer frame positions to narrow Tauri commands. Rust
+  reads the project's validated frame rate and performs all frame/tick
+  conversion and rounding.
 - Rust owns all frame/tick conversion and rounding rules.
 
 ## Serialization boundary for Tauri

@@ -219,6 +219,37 @@ impl Store {
         read_project_info(&self.connection)
     }
 
+    /// Return the immutable sequence configuration stored in the authoritative project database.
+    pub fn config(&self) -> Result<ProjectConfig> {
+        self.connection
+            .query_row(
+                "SELECT fps_num, fps_den, sample_rate FROM project WHERE singleton_id = 1",
+                [],
+                |row| {
+                    Ok(ProjectConfig {
+                        fps_num: row.get(0)?,
+                        fps_den: row.get(1)?,
+                        sample_rate: row.get(2)?,
+                    })
+                },
+            )
+            .map_err(Into::into)
+    }
+
+    /// Flush committed project data to the project file before reporting an explicit save.
+    pub fn save(&self) -> Result<()> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&self.path)?
+            .sync_all()?;
+        #[cfg(unix)]
+        if let Some(parent) = self.path.parent() {
+            File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    }
+
     /// Return the edit revision that can be undone next, if any.
     ///
     /// This is read-only and does not change the project revision or journal.
