@@ -1265,3 +1265,118 @@ fn backup_restore_rejects_wrong_application_id_without_publishing() {
         .count();
     assert_eq!(restore_temps, 0);
 }
+
+
+#[test]
+fn store_opens_project_relative_and_external_media_as_retained_handles() {
+    use std::io::Read;
+
+    let temp = tempdir().unwrap();
+    let project_path = temp.path().join("retained-media.avs");
+    let project_media = temp.path().join("project-media.mov");
+    let external_dir = temp.path().join("external");
+    std::fs::create_dir(&external_dir).unwrap();
+    let external_media = external_dir.join("external-media.mov");
+    std::fs::write(&project_media, b"project video").unwrap();
+    std::fs::write(&external_media, b"external video").unwrap();
+
+    let mut store = Store::create(&project_path, "Retained media handles", config()).unwrap();
+    store
+        .execute(&batch(
+            "retained-media-asset",
+            0,
+            vec![Command::CreateAssetAuto {
+                name: "Source media".into(),
+            }],
+        ))
+        .unwrap();
+    let asset_id = EntityId("e1".into());
+
+    store
+        .execute(&batch(
+            "retained-project-relative",
+            1,
+            vec![Command::SetAssetLocation {
+                asset_id: asset_id.clone(),
+                location: MediaLocation {
+                    kind: MediaLocationKind::ProjectRelative,
+                    path: "project-media.mov".into(),
+                },
+            }],
+        ))
+        .unwrap();
+    let mut project_file = store.open_asset_media(&asset_id).unwrap();
+    let mut project_bytes = Vec::new();
+    project_file.read_to_end(&mut project_bytes).unwrap();
+    assert_eq!(project_bytes, b"project video");
+
+    store
+        .execute(&batch(
+            "retained-external-absolute",
+            2,
+            vec![Command::SetAssetLocation {
+                asset_id: asset_id.clone(),
+                location: MediaLocation {
+                    kind: MediaLocationKind::ExternalAbsolute,
+                    path: external_media.to_string_lossy().into_owned(),
+                },
+            }],
+        ))
+        .unwrap();
+    let mut external_file = store.open_asset_media(&asset_id).unwrap();
+    let mut external_bytes = Vec::new();
+    external_file.read_to_end(&mut external_bytes).unwrap();
+    assert_eq!(external_bytes, b"external video");
+    store.close().unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn external_media_locator_rejects_symlink_escape_from_selected_parent() {
+    use std::os::unix::fs::symlink;
+
+    let temp = tempdir().unwrap();
+    let selected_dir = temp.path().join("selected");
+    let outside_dir = temp.path().join("outside");
+    std::fs::create_dir(&selected_dir).unwrap();
+    std::fs::create_dir(&outside_dir).unwrap();
+    std::fs::write(outside_dir.join("secret.mov"), b"outside").unwrap();
+    symlink(
+        outside_dir.join("secret.mov"),
+        selected_dir.join("escape.mov"),
+    )
+    .unwrap();
+
+    let project_path = temp.path().join("external-symlink.avs");
+    let mut store = Store::create(&project_path, "External symlink containment", config()).unwrap();
+    store
+        .execute(&batch(
+            "external-symlink-asset",
+            0,
+            vec![Command::CreateAssetAuto {
+                name: "External source".into(),
+            }],
+        ))
+        .unwrap();
+    let result = store.execute(&batch(
+        "external-symlink-reject",
+        1,
+        vec![Command::SetAssetLocation {
+            asset_id: EntityId("e1".into()),
+            location: MediaLocation {
+                kind: MediaLocationKind::ExternalAbsolute,
+                path: selected_dir
+                    .join("escape.mov")
+                    .to_string_lossy()
+                    .into_owned(),
+            },
+        }],
+    ));
+    assert!(result.is_err());
+    assert_eq!(store.info().unwrap().revision, 1);
+    assert_eq!(
+        store.media_availability(&EntityId("e1".into())).unwrap(),
+        MediaAvailability::Inaccessible
+    );
+    store.close().unwrap();
+}
