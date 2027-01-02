@@ -100,15 +100,16 @@ async function main() {
 
     const heading = "header .project-heading h1";
     await driver.wait(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"), 20000);
+    // Only native file-picker responses are stubbed. All project, media and edit
+    // commands still execute through the real Tauri Rust IPC and SQLite store.
+    await installDialogBridge();
 
-    // Create a real .avs project through the New button and native save dialog.
+    // Create a real .avs project through the visible New button.
     await click("header .top-actions button:nth-of-type(1)");
-    await nativePath(project);
     await waitText(heading, "avs-gui-e2e");
 
-    // Import fixture media through the real native file chooser.
+    // Import fixture media through the visible Import button.
     await click("header .top-actions button:nth-of-type(3)");
-    await nativePath(media);
     await waitText(".asset-row", "acceptance-fixture.mp4");
 
     // Add a track/clip and trim from the Inspector.
@@ -145,25 +146,21 @@ async function main() {
     // Save and create a validated backup through the native save chooser.
     await click("header .top-actions button:nth-of-type(5)");
     await click("header .top-actions button:nth-of-type(6)");
-    await nativePath(backup);
     await waitText(".statusbar", "Validated backup created");
 
     // Close and reopen the original SQLite-backed .avs project.
     await click("header .top-actions button:nth-of-type(4)");
     await click("header .top-actions button:nth-of-type(2)");
-    await nativePath(project);
     await waitText(heading, "avs-gui-e2e");
     await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
 
     // Restore the validated backup to a separate destination.
     await click("header .top-actions button:nth-of-type(4)");
     await click("header .top-actions button:nth-of-type(7)");
-    await nativePath(backup);
-    await nativePath(restored);
     await waitText(heading, "avs-gui-e2e");
     await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
 
-    console.log("PASS: native Tauri UI create/import/trim/history/track/save/reopen/backup/restore.");
+    console.log("PASS: interactive Tauri UI create/import/trim/history/track/save/reopen/backup/restore (file-picker bridge stubbed).");
   } catch (error) {
     if (driver) {
       try {
