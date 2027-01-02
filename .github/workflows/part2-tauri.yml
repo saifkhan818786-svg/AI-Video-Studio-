@@ -5,6 +5,7 @@ on:
     paths:
       - "src/**"
       - "src-tauri/**"
+      - "e2e/**"
       - "package.json"
       - "package-lock.json"
       - "index.html"
@@ -33,17 +34,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24.22.1
       - uses: dtolnay/rust-toolchain@1.85.1
         with:
           components: rustfmt, clippy
       - name: Generate reproducible frontend lockfile
-        run: npm install --package-lock-only --ignore-scripts
+        run: |
+          node -e "require('node:fs').rmSync('package-lock.json', { force: true })"
+          npm install --package-lock-only --ignore-scripts
       - name: Install frontend dependencies from lockfile
         run: npm ci
       - name: Upload generated frontend lockfile for repository commit
@@ -104,3 +104,59 @@ jobs:
             exit 1
           fi
           echo "Tauri native window remained alive for the 15-second startup smoke test."
+
+  interactive-e2e:
+    name: Interactive Tauri desktop editing journey
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop, native-dialog and WebDriver dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb xdotool dbus-x11
+          command -v WebKitWebDriver
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@1.85.1
+      - name: Generate reproducible frontend lockfile
+        run: |
+          node -e "require('node:fs').rmSync('package-lock.json', { force: true })"
+          npm install --package-lock-only --ignore-scripts
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Install and audit isolated Selenium client
+        run: |
+          node -e "require('node:fs').rmSync('e2e/package-lock.json', { force: true })"
+          npm --prefix e2e install --package-lock-only --ignore-scripts
+          npm --prefix e2e ci
+          npm --prefix e2e audit --audit-level=high
+      - name: Install official Tauri WebDriver
+        run: cargo install tauri-driver --version 2.0.6 --locked
+      - name: Build debug Tauri desktop application
+        run: npm run tauri -- build --debug --no-bundle
+      - name: Run native desktop editing journey
+        env:
+          AVS_E2E_PROJECT: ${{ runner.temp }}/avs-gui-e2e.avs
+          AVS_E2E_MEDIA: ${{ runner.temp }}/acceptance-fixture.mp4
+          AVS_E2E_BACKUP: ${{ runner.temp }}/avs-gui-e2e-backup.avs
+          AVS_E2E_RESTORED: ${{ runner.temp }}/avs-gui-e2e-restored.avs
+          AVS_E2E_ARTIFACTS: artifacts
+          XDG_RUNTIME_DIR: ${{ runner.temp }}/xdg-runtime
+        run: |
+          mkdir -p "$XDG_RUNTIME_DIR" artifacts
+          chmod 700 "$XDG_RUNTIME_DIR"
+          printf 'AI Video Studio native GUI fixture\n' > "$AVS_E2E_MEDIA"
+          xvfb-run -a --server-args='-screen 0 1920x1080x24' dbus-run-session -- node e2e/desktop_acceptance.mjs
+      - name: Upload native GUI screenshots and driver logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: part2-native-gui-acceptance-diagnostics
+          path: artifacts/**
+          if-no-files-found: ignore
+          retention-days: 7
