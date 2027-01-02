@@ -143,7 +143,7 @@ async function main() {
     await click('button[aria-label="Zoom timeline in"]');
     await waitText(".zoom-readout", "30s");
 
-    // Save and create a validated backup through the native save chooser.
+    // Save and create a validated backup through the isolated file-picker response bridge.
     await click("header .top-actions button:nth-of-type(5)");
     await click("header .top-actions button:nth-of-type(6)");
     await waitText(".statusbar", "Validated backup created");
