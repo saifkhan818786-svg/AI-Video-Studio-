@@ -16,12 +16,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const APPLICATION_ID: i64 = 1_096_176_433;
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT_MS: u64 = 5_000;
 const MAX_COMMANDS: usize = 256;
 const MAX_JOURNAL_JSON_BYTES: usize = 1_048_576;
 const MAX_ENTITY_JSON_BYTES: usize = 65_536;
 const MIGRATION: &str = include_str!("../../migrations/0001_init.sql");
+const MIGRATION_V2: &str = include_str!("../../migrations/0002_clip_source_asset.sql");
 const EXPECTED_FINGERPRINT: &str = include_str!("../../schema_fingerprint.txt");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +31,8 @@ struct EntityRecord {
     kind: String,
     parent_id: Option<String>,
     parent_kind: Option<String>,
+    #[serde(default)]
+    source_asset_id: Option<String>,
     data_json: String,
 }
 
@@ -89,6 +92,7 @@ impl Store {
             let connection = Connection::open(&temporary)?;
             configure_connection(&connection)?;
             connection.execute_batch(MIGRATION)?;
+            connection.execute_batch(MIGRATION_V2)?;
             let project_id = uuid::Uuid::new_v4().simple().to_string();
             let created_ms = now_ms()?;
             connection.execute(
@@ -133,8 +137,15 @@ impl Store {
             return Err(CoreError::WrongApplicationId);
         }
         let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if version != SCHEMA_VERSION {
-            return Err(CoreError::UnsupportedSchemaVersion(version));
+        match version {
+            1 => connection.execute_batch(MIGRATION_V2)?,
+            SCHEMA_VERSION => {}
+            other => return Err(CoreError::UnsupportedSchemaVersion(other)),
+        }
+        let upgraded_version: i64 =
+            connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if upgraded_version != SCHEMA_VERSION {
+            return Err(CoreError::UnsupportedSchemaVersion(upgraded_version));
         }
         verify_schema(&connection)?;
         let info = read_project_info(&connection)?;
@@ -658,11 +669,26 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
             }
             Command::CreateClipAuto {
                 track_id,
+                asset_id,
                 start_ticks,
                 source_in_ticks,
                 source_out_ticks,
             } => {
                 validate_entity_id(track_id)?;
+                validate_entity_id(asset_id)?;
+                validate_clip_times(*start_ticks, *source_in_ticks, *source_out_ticks)?;
+            }
+            Command::CreateClipFromAsset {
+                id,
+                track_id,
+                asset_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => {
+                validate_entity_id(id)?;
+                validate_entity_id(track_id)?;
+                validate_entity_id(asset_id)?;
                 validate_clip_times(*start_ticks, *source_in_ticks, *source_out_ticks)?;
             }
             Command::CreateTrack { track } | Command::CreateAsset { asset: track } => {
@@ -815,6 +841,7 @@ fn apply_commands(
             }
             Command::CreateClipAuto {
                 track_id,
+                asset_id,
                 start_ticks,
                 source_in_ticks,
                 source_out_ticks,
@@ -825,11 +852,28 @@ fn apply_commands(
                     connection,
                     &id,
                     track_id,
+                    Some(asset_id),
                     *start_ticks,
                     *source_in_ticks,
                     *source_out_ticks,
                 )?;
             }
+            Command::CreateClipFromAsset {
+                id,
+                track_id,
+                asset_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => insert_clip(
+                connection,
+                id,
+                track_id,
+                Some(asset_id),
+                *start_ticks,
+                *source_in_ticks,
+                *source_out_ticks,
+            )?,
             Command::CreateTrack { track } => {
                 insert_named_entity(connection, track, EntityKind::Track)?
             }
@@ -855,6 +899,7 @@ fn apply_commands(
                 connection,
                 id,
                 track_id,
+                None,
                 *start_ticks,
                 *source_in_ticks,
                 *source_out_ticks,
@@ -960,12 +1005,16 @@ fn insert_clip(
     connection: &Connection,
     id: &EntityId,
     track_id: &EntityId,
+    asset_id: Option<&EntityId>,
     start_ticks: i64,
     source_in_ticks: i64,
     source_out_ticks: i64,
 ) -> Result<()> {
     require_entity(connection, track_id, "track")?;
-    let data = serde_json::json!({
+    if let Some(asset_id) = asset_id {
+        require_entity(connection, asset_id, "asset")?;
+    }
+    let mut data = serde_json::json!({
         "id": id.0,
         "kind": "clip",
         "track_id": track_id.0,
@@ -973,6 +1022,14 @@ fn insert_clip(
         "source_in_ticks": source_in_ticks,
         "source_out_ticks": source_out_ticks
     });
+    if let Some(asset_id) = asset_id {
+        data.as_object_mut()
+            .ok_or(CoreError::CorruptProject)?
+            .insert(
+                "source_asset_id".into(),
+                serde_json::Value::String(asset_id.0.clone()),
+            );
+    }
     insert_record(
         connection,
         &EntityRecord {
@@ -980,6 +1037,7 @@ fn insert_clip(
             kind: "clip".into(),
             parent_id: Some(track_id.0.clone()),
             parent_kind: Some("track".into()),
+            source_asset_id: asset_id.map(|asset| asset.0.clone()),
             data_json: canonical_json(&data)?,
         },
     )
@@ -993,7 +1051,7 @@ fn command_entity_id(command: &Command) -> Option<&EntityId> {
         Command::CreateTrack { track } => Some(&track.id),
         Command::RenameTrack { track_id, .. } => Some(track_id),
         Command::CreateAsset { asset } => Some(&asset.id),
-        Command::CreateClip { id, .. } => Some(id),
+        Command::CreateClip { id, .. } | Command::CreateClipFromAsset { id, .. } => Some(id),
         Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
         Command::DeleteEntity { entity_id } => Some(entity_id),
     }
@@ -1012,6 +1070,7 @@ fn insert_named_entity(
             kind: kind.as_str().into(),
             parent_id: None,
             parent_kind: None,
+            source_asset_id: None,
             data_json: canonical_json(&data)?,
         },
     )
@@ -1022,8 +1081,8 @@ fn insert_record(connection: &Connection, entity: &EntityRecord) -> Result<()> {
         return Err(CoreError::LimitExceeded);
     }
     connection.execute(
-        "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json],
+        "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json, entity.source_asset_id],
     )?;
     Ok(())
 }
@@ -1033,8 +1092,8 @@ fn update_entity(connection: &Connection, entity: &EntityRecord) -> Result<()> {
         return Err(CoreError::LimitExceeded);
     }
     connection.execute(
-        "UPDATE entities SET kind=?2, parent_id=?3, parent_kind=?4, data_json=?5 WHERE entity_id=?1",
-        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json],
+        "UPDATE entities SET kind=?2, parent_id=?3, parent_kind=?4, data_json=?5, source_asset_id=?6 WHERE entity_id=?1",
+        params![entity.entity_id, entity.kind, entity.parent_id, entity.parent_kind, entity.data_json, entity.source_asset_id],
     )?;
     Ok(())
 }
@@ -1042,7 +1101,7 @@ fn update_entity(connection: &Connection, entity: &EntityRecord) -> Result<()> {
 fn load_entity(connection: &Connection, id: &str) -> Result<Option<EntityRecord>> {
     Ok(connection
         .query_row(
-            "SELECT entity_id, kind, parent_id, parent_kind, data_json FROM entities WHERE entity_id=?1",
+            "SELECT entity_id, kind, parent_id, parent_kind, data_json, source_asset_id FROM entities WHERE entity_id=?1",
             [id],
             |row| {
                 Ok(EntityRecord {
@@ -1051,6 +1110,7 @@ fn load_entity(connection: &Connection, id: &str) -> Result<Option<EntityRecord>
                     parent_id: row.get(2)?,
                     parent_kind: row.get(3)?,
                     data_json: row.get(4)?,
+                    source_asset_id: row.get(5)?,
                 })
             },
         )
@@ -1092,21 +1152,58 @@ fn apply_history_changes(connection: &Connection, changes: &[Change], undo: bool
             return Err(CoreError::HistoryConflict);
         }
     }
-    for change in changes {
+
+    // Remove children before parents so clip -> track and clip -> asset foreign keys
+    // remain valid even when a single undo removes an entire edit batch.
+    let mut removals: Vec<&Change> = changes
+        .iter()
+        .filter(|change| {
+            let desired = if undo { &change.before } else { &change.after };
+            desired.is_none()
+        })
+        .collect();
+    removals.sort_by_key(|change| {
+        let current = if undo {
+            change.after.as_ref()
+        } else {
+            change.before.as_ref()
+        };
+        match current.map(|entity| entity.kind.as_str()) {
+            Some("clip") => 0,
+            Some(_) => 1,
+            None => 2,
+        }
+    });
+    for change in removals {
+        connection.execute(
+            "DELETE FROM entities WHERE entity_id=?1",
+            [&change.entity_id],
+        )?;
+    }
+
+    // Restore parent entities before clips that reference them.
+    let mut restorations: Vec<&Change> = changes
+        .iter()
+        .filter(|change| {
+            let desired = if undo { &change.before } else { &change.after };
+            desired.is_some()
+        })
+        .collect();
+    restorations.sort_by_key(|change| {
         let desired = if undo { &change.before } else { &change.after };
-        match desired {
-            Some(entity) => {
-                if load_entity(connection, &change.entity_id)?.is_some() {
-                    update_entity(connection, entity)?;
-                } else {
-                    insert_record(connection, entity)?;
-                }
-            }
-            None => {
-                connection.execute(
-                    "DELETE FROM entities WHERE entity_id=?1",
-                    [&change.entity_id],
-                )?;
+        match desired.as_ref().map(|entity| entity.kind.as_str()) {
+            Some("clip") => 1,
+            Some(_) => 0,
+            None => 2,
+        }
+    });
+    for change in restorations {
+        let desired = if undo { &change.before } else { &change.after };
+        if let Some(entity) = desired {
+            if load_entity(connection, &change.entity_id)?.is_some() {
+                update_entity(connection, entity)?;
+            } else {
+                insert_record(connection, entity)?;
             }
         }
     }

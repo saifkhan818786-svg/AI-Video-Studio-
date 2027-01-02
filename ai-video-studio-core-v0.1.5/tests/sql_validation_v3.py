@@ -2,7 +2,8 @@
 from pathlib import Path
 import sqlite3, json
 
-SQL = (Path(__file__).resolve().parents[1] / "migrations" / "0001_init.sql").read_text()
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
+SQL = (MIGRATIONS / "0001_init.sql").read_text() + "\n" + (MIGRATIONS / "0002_clip_source_asset.sql").read_text()
 passed = 0
 
 def fresh():
@@ -37,7 +38,7 @@ def ent(c, eid, kind, parent=None, extra=None, rev=1):
     d = {"id": eid, "kind": kind}
     if kind == "clip": d["track_id"] = parent
     if extra: d.update(extra)
-    c.execute("INSERT INTO entities VALUES (?,?,?,?,?)",
+    c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?,?,?,?,?)",
               (eid, kind, parent, "track" if kind == "clip" else None, json.dumps(d)))
 
 def commit_edit(c, tx, label="t", n_cmds=1, state="applied", kind="edit", ref=None, ts=1):
@@ -52,12 +53,35 @@ def commit_edit(c, tx, label="t", n_cmds=1, state="applied", kind="edit", ref=No
 c = fresh()
 # --- the 10 original assertions' intent, re-checked on the revised schema
 check("application_id", c.execute("PRAGMA application_id").fetchone()[0] == 1096176433)
-check("user_version", c.execute("PRAGMA user_version").fetchone()[0] == 1)
+check("user_version", c.execute("PRAGMA user_version").fetchone()[0] == 2)
 check("foreign_keys must be set per connection (fresh connection reads 0)",
       sqlite3.connect(":memory:").execute("PRAGMA foreign_keys").fetchone()[0] == 0)
 ent(c, "track_1", "track"); ent(c, "asset_1", "asset"); ent(c, "clip_1", "clip", "track_1")
+linked_payload = json.dumps({"id": "clip_linked", "kind": "clip", "track_id": "track_1", "source_asset_id": "asset_1"})
+c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_linked", "clip", "track_1", "track", linked_payload, "asset_1"),
+)
+check("clip source_asset_id references an existing asset", c.execute(
+    "SELECT source_asset_id FROM entities WHERE entity_id='clip_linked'"
+).fetchone()[0] == "asset_1")
+check("clip source_asset_id rejects a non-asset entity", rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_bad_asset", "clip", "track_1", "track",
+     json.dumps({"id": "clip_bad_asset", "kind": "clip", "track_id": "track_1", "source_asset_id": "track_1"}),
+     "track_1"),
+)))
+check("clip source_asset_id JSON and relational values must match", rejected(lambda: c.execute(
+    "INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json, source_asset_id) VALUES (?,?,?,?,?,?)",
+    ("clip_mismatch", "clip", "track_1", "track",
+     json.dumps({"id": "clip_mismatch", "kind": "clip", "track_id": "track_1", "source_asset_id": "asset_1"}),
+     "missing_asset"),
+)))
+check("asset deletion is blocked while a clip references it", rejected(lambda: c.execute(
+    "DELETE FROM entities WHERE entity_id='asset_1'"
+)))
 check("clip with an ASSET parent rejected (immediately, autocommit)", rejected(lambda: ent(c, "clip_bad", "clip", "asset_1")))
-check("invalid JSON rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('bj','asset',NULL,NULL,'{')")))
+check("invalid JSON rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('bj','asset',NULL,NULL,'{')")))
 check("STRICT rejects text in integer column", rejected(lambda: c.execute("UPDATE project SET next_id='x'")))
 
 # --- gaps found in v0.1 that are now closed
@@ -67,20 +91,20 @@ check("child-before-parent allowed inside one transaction (undo can restore in a
 c.execute("BEGIN IMMEDIATE"); ent(c, "clip_9", "clip", "ghost", rev=2)
 check("dangling parent rejected at COMMIT", rejected(lambda: c.execute("COMMIT")))
 if c.in_transaction: c.execute("ROLLBACK")
-check("entity_id != data.id rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('x1','asset',NULL,NULL,'{\"id\":\"zzz\",\"kind\":\"asset\"}')")))
-check("parent_id != data.track_id rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('clip_m','clip','track_1','track','{\"id\":\"clip_m\",\"kind\":\"clip\",\"track_id\":\"track_2\"}')")))
-check("non-object JSON rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('x2','asset',NULL,NULL,'[1,2]')")))
-check("multibyte payload over 64 KiB (bytes) rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('x3','asset',NULL,NULL,?)", ('{"id":"x3","n":"' + "\u20ac" * 30000 + '"}',))))
-check("entity JSON duplicate key rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities VALUES ('dup_i','asset',NULL,NULL,?)", ('{"id":"dup_i","kind":"asset","n":1,"n":2}',))))
-check("entity JSON float rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities VALUES ('float_i','asset',NULL,NULL,?)", ('{"id":"float_i","kind":"asset","n":1.5}',))))
+check("entity_id != data.id rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x1','asset',NULL,NULL,'{\"id\":\"zzz\",\"kind\":\"asset\"}')")))
+check("parent_id != data.track_id rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('clip_m','clip','track_1','track','{\"id\":\"clip_m\",\"kind\":\"clip\",\"track_id\":\"track_2\"}')")))
+check("non-object JSON rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x2','asset',NULL,NULL,'[1,2]')")))
+check("multibyte payload over 64 KiB (bytes) rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('x3','asset',NULL,NULL,?)", ('{"id":"x3","n":"' + "\u20ac" * 30000 + '"}',))))
+check("entity JSON duplicate key rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('dup_i','asset',NULL,NULL,?)", ('{"id":"dup_i","kind":"asset","n":1,"n":2}',))))
+check("entity JSON float rejected on INSERT", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('float_i','asset',NULL,NULL,?)", ('{"id":"float_i","kind":"asset","n":1.5}',))))
 check("entity JSON duplicate key rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1,"n":2}',))))
 check("entity JSON float rejected on UPDATE", rejected(lambda: c.execute("UPDATE entities SET data_json=? WHERE entity_id='asset_1'", ('{"id":"asset_1","kind":"asset","n":1.5}',))))
 control_id = "bad\x01id"
 control_payload = json.dumps({"id": control_id, "kind": "asset"})
-check("entity IDs reject prohibited control characters", rejected(lambda: c.execute("INSERT INTO entities VALUES (?, 'asset',NULL,NULL,?)", (control_id, control_payload))))
+check("entity IDs reject prohibited control characters", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES (?, 'asset',NULL,NULL,?)", (control_id, control_payload))))
 check("re-typing a track that has clips rejected", rejected(lambda: c.execute("UPDATE entities SET kind='asset' WHERE entity_id='track_1'")))
 check("deleting a track that still has clips rejected", rejected(lambda: c.execute("DELETE FROM entities WHERE entity_id='track_1'")))
-c.execute("BEGIN IMMEDIATE"); c.execute("DELETE FROM entities WHERE entity_id='clip_1'"); c.execute("DELETE FROM entities WHERE entity_id='track_1'"); c.execute("COMMIT")
+c.execute("BEGIN IMMEDIATE"); c.execute("DELETE FROM entities WHERE entity_id='clip_1'"); c.execute("DELETE FROM entities WHERE entity_id='clip_linked'"); c.execute("DELETE FROM entities WHERE entity_id='track_1'"); c.execute("COMMIT")
 check("deleting clip and track together in one transaction works", c.execute("SELECT COUNT(*) FROM entities WHERE entity_id IN ('clip_1','track_1')").fetchone()[0] == 0)
 
 c = fresh()
@@ -161,10 +185,10 @@ check("valid redo automatically marks its target applied", c.execute("SELECT und
 c = fresh()
 probe_e1 = commit_edit(c, "probe-E1")
 probe_e2 = commit_edit(c, "probe-E2")
-check("B1: missing JSON id rejected (CHECK NULL semantics)", rejected(lambda: c.execute("INSERT INTO entities VALUES ('missing_id','asset',NULL,NULL,'{\"kind\":\"asset\"}')")))
-check("B1: missing clip track_id rejected", rejected(lambda: c.execute("INSERT INTO entities VALUES ('missing_track','clip','track_1','track','{\"id\":\"missing_track\",\"kind\":\"clip\"}')")))
-check("B1: JSON kind must match SQL kind", rejected(lambda: c.execute("INSERT INTO entities VALUES ('kind_drift','track',NULL,NULL,'{\"id\":\"kind_drift\",\"kind\":\"clip\"}')")))
-check("B1: numeric JSON id rejected even when text coercion matches", rejected(lambda: c.execute("INSERT INTO entities VALUES ('5','asset',NULL,NULL,'{\"id\":5,\"kind\":\"asset\"}')")))
+check("B1: missing JSON id rejected (CHECK NULL semantics)", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('missing_id','asset',NULL,NULL,'{\"kind\":\"asset\"}')")))
+check("B1: missing clip track_id rejected", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('missing_track','clip','track_1','track','{\"id\":\"missing_track\",\"kind\":\"clip\"}')")))
+check("B1: JSON kind must match SQL kind", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('kind_drift','track',NULL,NULL,'{\"id\":\"kind_drift\",\"kind\":\"clip\"}')")))
+check("B1: numeric JSON id rejected even when text coercion matches", rejected(lambda: c.execute("INSERT INTO entities (entity_id, kind, parent_id, parent_kind, data_json) VALUES ('5','asset',NULL,NULL,'{\"id\":5,\"kind\":\"asset\"}')")))
 check("H3: NUL in project name rejected", rejected(lambda: bare().execute("INSERT INTO project VALUES (1,?,?,141120000,50803200000000,24,1,48000,0,1,0,1)", ("c"*32, "x\x00y"))))
 check("H3: control character in project name rejected", rejected(lambda: bare().execute("INSERT INTO project VALUES (1,?,?,141120000,50803200000000,24,1,48000,0,1,0,1)", ("c"*32, "x\x01y"))))
 check("H3: NUL in journal label rejected", rejected(lambda: fresh().execute("INSERT INTO journal VALUES (1,'nul-label','ui','edit',?,'[{}]','[]',NULL,'applied',1)", ("x\x00y",))))
@@ -214,6 +238,6 @@ check("B3: failed migration leaves application_id 0", m.execute("PRAGMA applicat
 # required; schema identity alone cannot prove that critical triggers still exist.
 tampered = fresh()
 tampered.execute("DROP TRIGGER journal_action_target_guard")
-check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 1 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
+check("H1: trigger tampering leaves app_id/version intact (open fingerprint required)", tampered.execute("PRAGMA application_id").fetchone()[0] == 1096176433 and tampered.execute("PRAGMA user_version").fetchone()[0] == 2 and tampered.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='journal_action_target_guard'").fetchone()[0] == 0)
 
 print(f"\nALL {passed} CHECKS PASSED (SQLite {sqlite3.sqlite_version})")
