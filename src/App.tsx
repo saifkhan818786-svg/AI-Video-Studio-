@@ -156,6 +156,9 @@ function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editingText = !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+      if (editingText) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault(); void saveProject();
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
@@ -203,7 +206,7 @@ function App() {
         <button onClick={saveProject} disabled={!project || busy}><Save size={16} /> Save</button>
         <button onClick={makeBackup} disabled={!project || busy}><HardDriveDownload size={16} /> Backup</button>
         <button onClick={restoreBackup} disabled={!!project || busy}>Restore</button>
-        <button className="ai-button" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
+        <button className="ai-button" aria-expanded={aiOpen} aria-controls="ai-assistant-panel" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
       </div>
     </header>
     {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><X size={16} /></button></div>}
@@ -261,7 +264,7 @@ function App() {
       </aside>
     </section>
     <footer className="statusbar"><span className={project ? "status-dot good" : "status-dot"} />{notice}<span className="status-right">{project ? "LOCAL PROJECT · SQLITE AUTHORITATIVE" : "NO PROJECT"}{busy ? " · WORKING…" : ""}</span></footer>
-    {aiOpen && <div className="ai-panel"><div><Sparkles size={17} /><b>AI Assistant</b><button onClick={() => setAiOpen(false)} aria-label="Close AI panel"><X size={16} /></button></div><h3>AI planning is not connected yet</h3><p>This milestone connects the editor UI to the local Rust project core. AI edit planning comes after media and timeline foundations.</p></div>}
+    {aiOpen && <div className="ai-panel" id="ai-assistant-panel" role="region" aria-label="AI assistant panel"><div><Sparkles size={17} /><b>AI Assistant</b><button onClick={() => setAiOpen(false)} aria-label="Close AI panel"><X size={16} /></button></div><h3>AI planning is not connected yet</h3><p>This milestone connects the editor UI to the local Rust project core. AI edit planning comes after media and timeline foundations.</p></div>}
   </main>;
 }
 export default App;
