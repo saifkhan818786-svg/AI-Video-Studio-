@@ -1375,7 +1375,7 @@ fn external_media_locator_rejects_symlink_escape_from_selected_parent() {
     assert_eq!(store.info().unwrap().revision, 1);
     assert_eq!(
         store.media_availability(&EntityId("e1".into())).unwrap(),
-        MediaAvailability::Inaccessible
+        MediaAvailability::Unresolved
     );
     store.close().unwrap();
 }
