@@ -861,6 +861,28 @@ mod tests {
             .find(|entity| entity.id == asset_id)
             .unwrap();
         assert_eq!(asset.media_status.as_deref(), Some("missing"));
+
+        let relinked_path = directory.path().join("relinked-source.mp4");
+        std::fs::write(&relinked_path, b"relinked test media").unwrap();
+        execute(
+            &mut store,
+            "Relink external media",
+            vec![Command::SetAssetLocation {
+                asset_id: EntityId(asset_id.clone()),
+                location: MediaLocation {
+                    kind: MediaLocationKind::ExternalAbsolute,
+                    path: relinked_path.to_string_lossy().into_owned(),
+                },
+            }],
+        )
+        .unwrap();
+        let relinked = snapshot(&store).unwrap();
+        let asset = relinked
+            .entities
+            .iter()
+            .find(|entity| entity.id == asset_id)
+            .unwrap();
+        assert_eq!(asset.media_status.as_deref(), Some("online"));
         store.close().unwrap();
     }
 }
