@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, FilePlus2, FolderOpen, HardDriveDownload, Import, Layers3, Play, Plus, Redo2, Save, Scissors, Settings2, Sparkles, Undo2, Video, Waves, X } from "lucide-react";
+import { Clapperboard, FilePlus2, FolderOpen, HardDriveDownload, Import, Layers3, Minus, Play, Plus, Redo2, Save, Scissors, Settings2, Sparkles, Undo2, Video, Waves, X } from "lucide-react";
 import "./styles.css";
 
 type ProjectInfo = { projectId: string; name: string; revision: number; nextId: number; cleanShutdown: boolean };
@@ -21,6 +21,7 @@ function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [playheadFrame, setPlayheadFrame] = useState(0);
   const [clipDurationFrames, setClipDurationFrames] = useState(125);
+  const [timelineSeconds, setTimelineSeconds] = useState(30);
   const [aiOpen, setAiOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<"media" | "inspector" | null>(null);
 
@@ -28,7 +29,7 @@ function App() {
   const assets = useMemo(() => project?.entities.filter(item => item.kind === "asset") ?? [], [project]);
   const clips = useMemo(() => project?.entities.filter(item => item.kind === "clip") ?? [], [project]);
   const selected = project?.entities.find(item => item.id === selectedId) ?? null;
-  const timelineFrames = project ? Math.max(1, Math.round((project.config.fpsNum / project.config.fpsDen) * 30)) : 750;
+  const timelineFrames = project ? Math.max(1, Math.round((project.config.fpsNum / project.config.fpsDen) * timelineSeconds)) : Math.round(25 * timelineSeconds);
 
   const run = useCallback(async <T,>(label: string, action: () => Promise<T>): Promise<T | null> => {
     setBusy(true); setError("");
@@ -252,12 +253,15 @@ function App() {
           <div className="timeline-head"><div><Layers3 size={17} /><b>Timeline</b><span className="sequence-tag">Sequence 01</span></div>
             <div className="timeline-actions">
               <label className="duration-setting">Clip frames <input type="number" min="1" max="1000000" value={clipDurationFrames} onChange={event => setClipDurationFrames(Math.min(1000000, Math.max(1, Math.floor(Number(event.target.value) || 1))))} /></label>
+              <button type="button" aria-label="Zoom timeline out" title="Zoom out" onClick={() => setTimelineSeconds(value => Math.min(120, value + 5))} disabled={timelineSeconds >= 120}><Plus size={15} /></button>
+              <span className="zoom-readout" aria-live="polite">{timelineSeconds}s</span>
+              <button type="button" aria-label="Zoom timeline in" title="Zoom in" onClick={() => setTimelineSeconds(value => Math.max(5, value - 5))} disabled={timelineSeconds <= 5}><Minus size={15} /></button>
               <button type="button" aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)" onClick={() => void history("undo")} disabled={!project || project.undoTarget === null || busy}><Undo2 size={16} /></button>
               <button type="button" aria-label="Redo (Ctrl+Shift+Z)" title="Redo (Ctrl+Shift+Z)" onClick={() => void history("redo")} disabled={!project || project.redoTarget === null || busy}><Redo2 size={16} /></button>
               <button onClick={addTrack} disabled={!project || busy}><Plus size={15} /> Track</button>
             </div>
           </div>
-          <div className="ruler"><div className="track-gutter">TRACKS</div><div className="ruler-markers">{Array.from({ length: 7 }, (_, index) => <span key={index}>{index * 5}s</span>)}</div></div>
+          <div className="ruler"><div className="track-gutter">TRACKS</div><div className="ruler-markers">{Array.from({ length: 7 }, (_, index) => <span key={index}>{Math.round(index * timelineSeconds / 6)}s</span>)}</div></div>
           <div className="timeline-body"><div className="track-names">
             {tracks.map((track, index) => <div className="track-name" key={track.id}><span>{index === 0 ? <Video size={14} /> : <Waves size={14} />}</span>{track.name ?? ("Track " + (index + 1))}</div>)}
             {!tracks.length && <div className="track-name muted">No tracks yet</div>}
