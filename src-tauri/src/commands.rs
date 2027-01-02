@@ -442,7 +442,9 @@ pub fn delete_entity(
     execute(
         require_store(&mut guard)?,
         "Delete entity",
-        vec![Command::DeleteEntity { entity_id: EntityId(entity_id) }],
+        vec![Command::DeleteEntity {
+            entity_id: EntityId(entity_id),
+        }],
     )
 }
 
@@ -758,13 +760,11 @@ mod tests {
             }],
         )
         .unwrap();
-        assert!(
-            !snapshot(&store)
-                .unwrap()
-                .entities
-                .iter()
-                .any(|entity| entity.id == clip_id)
-        );
+        assert!(!snapshot(&store)
+            .unwrap()
+            .entities
+            .iter()
+            .any(|entity| entity.id == clip_id));
 
         let undo_target = store.next_undo_revision().unwrap().unwrap();
         let expected_revision = store.info().unwrap().revision;
@@ -777,16 +777,13 @@ mod tests {
                 "Undo clip deletion",
             )
             .unwrap();
-        assert!(
-            snapshot(&store)
-                .unwrap()
-                .entities
-                .iter()
-                .any(|entity| entity.id == clip_id)
-        );
+        assert!(snapshot(&store)
+            .unwrap()
+            .entities
+            .iter()
+            .any(|entity| entity.id == clip_id));
         store.close().unwrap();
     }
-
 
     #[test]
     fn imported_external_media_is_reported_online_then_missing() {
