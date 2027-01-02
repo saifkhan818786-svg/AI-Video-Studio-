@@ -66,7 +66,6 @@ fn a_new_edit_after_undo_discards_the_redo_target() {
     assert_eq!(store.info().unwrap().revision, 3);
 }
 
-
 #[test]
 fn deterministic_history_sequences_match_a_simple_undo_redo_model() {
     let temp = tempdir().unwrap();
@@ -81,7 +80,9 @@ fn deterministic_history_sequences_match_a_simple_undo_redo_model() {
     let mut random = 0x5eed_u64;
 
     for step in 0..300_u64 {
-        random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
         let operation = (random >> 32) % 4;
 
         match operation {
