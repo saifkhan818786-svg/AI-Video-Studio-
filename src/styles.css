@@ -18,3 +18,5 @@
 
 .danger-wide{display:flex;align-items:center;justify-content:center;gap:7px;padding:9px;border:1px solid #85514e;border-radius:6px;background:#482c2d;color:#ffd7d2;font-size:10px}
 .danger-wide:hover{background:#5a3435}
+
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
