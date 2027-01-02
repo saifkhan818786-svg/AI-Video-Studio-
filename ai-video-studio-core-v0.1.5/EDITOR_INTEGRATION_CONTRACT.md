@@ -39,6 +39,8 @@ application state. Tauri setup/teardown must own the Store lifecycle.
   `Track`, `Clip`, or `Asset` filters when populating timeline/media-bin views.
 - `media_availability(&EntityId)` reports `Online`, `Missing`,
   `Inaccessible`, or `Unresolved` without changing the project revision.
+- `open_asset_media(&EntityId)` returns a retained, read-only capability file
+  handle; keep it in Rust and never reopen a raw media path from the UI.
 - `next_undo_revision()` returns the exact next editable journal revision for
   Undo, or `None`.
 - `next_redo_revision()` returns the exact next editable journal revision for
