@@ -189,7 +189,16 @@ async function main() {
 
     console.log("PASS: interactive Tauri UI create/import/trim/history/track/save/reopen/backup/restore (file-picker bridge stubbed).");
   } catch (error) {
+    console.error("GUI ACCEPTANCE FAILURE:", error?.stack || error);
     if (driver) {
+      try {
+        console.error("DIALOG BRIDGE:", await driver.executeScript("return window.__AVS_E2E_DIALOG_BRIDGE"));
+        console.error("DIALOG CALLS:", await driver.executeScript("return window.__AVS_E2E_DIALOG_CALLS"));
+        console.error("PROJECT HEADING:", await driver.executeScript("return document.querySelector('header .project-heading h1')?.textContent"));
+        console.error("VISIBLE BUTTONS:", await driver.executeScript("return Array.from(document.querySelectorAll('header .top-actions button')).map(b => b.textContent.trim())"));
+      } catch (diagnosticError) {
+        console.error("GUI diagnostics unavailable:", diagnosticError?.message || diagnosticError);
+      }
       try {
         const screenshot = await driver.takeScreenshot();
         fs.writeFileSync(path.join(artifacts, "desktop-acceptance-failure.png"), screenshot, "base64");
