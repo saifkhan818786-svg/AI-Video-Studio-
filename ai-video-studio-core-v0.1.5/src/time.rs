@@ -52,35 +52,78 @@ impl Ticks {
     }
 }
 
-/// floor(n/d + 1/2) for d > 0: rounds ties toward +infinity, correct for negative n too.
-fn div_round_half_up(n: i128, d: i128) -> Result<i128, TimeError> {
-    debug_assert!(d > 0);
-    let twice = n.checked_mul(2).ok_or(TimeError::Overflow)?;
-    let top = twice.checked_add(d).ok_or(TimeError::Overflow)?;
-    let bottom = d.checked_mul(2).ok_or(TimeError::Overflow)?;
-    Ok(top.div_euclid(bottom))
+/// Divide value * multiplier by divisor without forming the potentially overflowing
+/// product. Preconditions: 0 <= value < divisor and divisor > 0.
+fn mul_div_rem_small(value: u128, multiplier: u32, divisor: u128) -> (u128, u128) {
+    let mut quotient = 0_u128;
+    let mut remainder = 0_u128;
+    let significant_bits = u32::BITS - multiplier.leading_zeros();
+
+    for bit in (0..significant_bits).rev() {
+        quotient *= 2;
+        // Double the remainder modulo divisor without overflowing u128.
+        if remainder >= divisor - remainder {
+            remainder -= divisor - remainder;
+            quotient += 1;
+        } else {
+            remainder += remainder;
+        }
+
+        if (multiplier & (1_u32 << bit)) != 0 {
+            // Add value modulo divisor without overflowing u128.
+            if remainder >= divisor - value {
+                remainder -= divisor - value;
+                quotient += 1;
+            } else {
+                remainder += value;
+            }
+        }
+    }
+
+    (quotient, remainder)
 }
 
 /// Signed rational seconds (num/den) to ticks, round-half-up. Source PTS values can be
 /// negative (start offsets, B-frame delay), so negative numerators are allowed here.
+/// Ties round toward positive infinity, including for negative values.
 pub fn ratio_seconds_to_ticks(num: i128, den: i128) -> Result<Ticks, TimeError> {
     if den == 0 {
         return Err(TimeError::ZeroDenominator);
     }
-    let (num, den) = if den < 0 {
-        (
-            num.checked_neg().ok_or(TimeError::Overflow)?,
-            den.checked_neg().ok_or(TimeError::Overflow)?,
-        )
+
+    // Unsigned magnitudes handle i128::MIN without attempting an unrepresentable negation.
+    let negative = (num < 0) ^ (den < 0);
+    let numerator = num.unsigned_abs();
+    let denominator = den.unsigned_abs();
+    let (whole, fractional) = (numerator / denominator, numerator % denominator);
+    let scale = TICKS_PER_SECOND as u32;
+
+    let base = whole
+        .checked_mul(scale as u128)
+        .ok_or(TimeError::ExceedsProjectLimit)?;
+    let (fractional_ticks, remainder) = mul_div_rem_small(fractional, scale, denominator);
+    let mut magnitude = base
+        .checked_add(fractional_ticks)
+        .ok_or(TimeError::ExceedsProjectLimit)?;
+
+    // For positive values, exact halves round up. For negative values, exact
+    // halves stay toward zero so the signed result rounds toward +infinity.
+    let round_up = if negative {
+        remainder > denominator - remainder
     } else {
-        (num, den)
+        remainder >= denominator - remainder
     };
-    let scaled = num
-        .checked_mul(TICKS_PER_SECOND as i128)
-        .ok_or(TimeError::Overflow)?;
-    let ticks = div_round_half_up(scaled, den)?;
-    let ticks = i64::try_from(ticks).map_err(|_| TimeError::Overflow)?;
-    Ticks::new(ticks)
+    if round_up {
+        magnitude = magnitude
+            .checked_add(1)
+            .ok_or(TimeError::ExceedsProjectLimit)?;
+    }
+
+    if magnitude > MAX_TICKS as u128 {
+        return Err(TimeError::ExceedsProjectLimit);
+    }
+    let ticks = magnitude as i64;
+    Ticks::new(if negative { -ticks } else { ticks })
 }
 
 /// Source timestamp (pts units of tb_num/tb_den seconds) to ticks.
@@ -237,6 +280,44 @@ mod tests {
     }
 
     #[test]
+    fn rounding_large_intermediates_without_false_overflow() {
+        let large = i128::MAX / TICKS_PER_SECOND as i128;
+        assert_eq!(
+            ratio_seconds_to_ticks(large, large),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(-large, large),
+            Ok(Ticks(-TICKS_PER_SECOND))
+        );
+    }
+
+    #[test]
+    fn scaling_near_i128_limits_without_false_overflow() {
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MAX, i128::MAX),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, i128::MAX),
+            Ok(Ticks(-TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MAX, i128::MAX - 1),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, -i128::MAX),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+        assert_eq!(ratio_seconds_to_ticks(1, i128::MIN), Ok(Ticks(0)));
+        assert_eq!(
+            ratio_seconds_to_ticks(i128::MIN, i128::MIN),
+            Ok(Ticks(TICKS_PER_SECOND))
+        );
+    }
+
+    #[test]
     fn source_pts_including_negative_values() {
         assert_eq!(pts_to_ticks(90_000, 1, 90_000), Ok(Ticks(TICKS_PER_SECOND)));
         assert_eq!(pts_to_ticks(1, 1, 12_800), Ok(Ticks(11_025))); // exact at 141,120,000
@@ -279,7 +360,7 @@ mod tests {
         );
         assert_eq!(
             ratio_seconds_to_ticks(i128::MIN, -1),
-            Err(TimeError::Overflow)
+            Err(TimeError::ExceedsProjectLimit)
         );
         assert_eq!(pts_to_ticks(1, 0, 90_000), Err(TimeError::InvalidTimebase));
         assert_eq!(pts_to_ticks(1, 1, 0), Err(TimeError::InvalidTimebase));
