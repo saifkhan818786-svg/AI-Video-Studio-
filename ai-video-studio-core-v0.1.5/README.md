@@ -39,6 +39,11 @@ was not implemented or tested.
 - Transaction commit/rollback outcome reconciliation for ambiguous SQLite errors.
 - Read-only entity lookup and stable entity listing APIs for future timeline and
   media-bin UI consumers; reads do not change the project revision or journal.
+- Read-only `Store::open_asset_media` returns a retained capability-scoped file
+  handle for project-relative or explicitly selected external media. Future
+  preview/render workers must retain this handle rather than reopen raw paths.
+- Read-only next-undo/next-redo revision queries, plus a deterministic 300-step
+  model-based history test for undo/redo targets and entity counts.
 - Undoable asset media locators, explicit project-relative vs external-absolute
   path kinds, relinking/clearing commands, and missing-file availability checks.
 - Portable lexical media-path parsing: both slash styles are normalized for
@@ -80,7 +85,10 @@ Further core hardening remains: managed-media write/move operations,
 Windows/macOS-specific external symlink and race coverage, integration of
 retained safe file handles into future preview/render consumers, reproducible
 disk-full testing, project-size warning, randomized model-based history tests,
-and a defined policy for non-undoable system-origin edits. WAL is not enabled.
+and a defined policy for non-undoable system-origin edits. The current policy
+is that every `Store::execute` project-content mutation is journaled and
+undoable regardless of origin; no non-undoable system edit path exists. WAL is
+not enabled. See `PART1_CORE_HARDENING.md` for the Part 1 hardening record.
 The .avs format and implementation remain provisional until these gaps are
 addressed.
 
