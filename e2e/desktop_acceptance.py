@@ -6,6 +6,7 @@ import time
 
 from selenium import webdriver
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.options import BaseOptions
 from selenium.webdriver.support.ui import WebDriverWait
 
 
@@ -17,6 +18,15 @@ BACKUP = pathlib.Path(os.environ["AVS_E2E_BACKUP"])
 RESTORED = pathlib.Path(os.environ["AVS_E2E_RESTORED"])
 ARTIFACTS = pathlib.Path(os.environ.get("AVS_E2E_ARTIFACTS", "artifacts"))
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
+
+
+class TauriOptions(BaseOptions):
+    @property
+    def default_capabilities(self):
+        return {"browserName": "wry"}
+
+    def to_capabilities(self):
+        return self._caps.copy()
 
 
 def wait_for_port(host: str, port: int, timeout: int = 30) -> None:
@@ -55,17 +65,19 @@ def main() -> None:
 
     driver_log_path = ARTIFACTS / "tauri-driver.log"
     driver_log = driver_log_path.open("w", encoding="utf-8")
+    driver_env = os.environ.copy()
+    driver_env["RUST_LOG"] = "tauri_driver=debug"
     driver_process = subprocess.Popen(
-        ["tauri-driver", "--port", "4444"],
+        ["tauri-driver", "--port", "4444", "--native-port", "4445"],
         stdout=driver_log,
         stderr=subprocess.STDOUT,
+        env=driver_env,
     )
     driver = None
 
     try:
         wait_for_port("127.0.0.1", 4444)
-        options = webdriver.ChromeOptions()
-        options.set_capability("browserName", "wry")
+        options = TauriOptions()
         options.set_capability("tauri:options", {"application": str(APP)})
         driver = webdriver.Remote(
             command_executor="http://127.0.0.1:4444/",
