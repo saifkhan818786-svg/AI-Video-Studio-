@@ -267,7 +267,7 @@ function App() {
           </div>
           <div className="ruler"><div className="track-gutter">TRACKS</div><div className="ruler-markers">{Array.from({ length: 7 }, (_, index) => <span key={index}>{Math.round(index * timelineSeconds / 6)}s</span>)}</div></div>
           <div className="timeline-body"><div className="track-names">
-            {tracks.map((track, index) => <div className="track-name" key={track.id}><span>{index === 0 ? <Video size={14} /> : <Waves size={14} />}</span>{track.name ?? ("Track " + (index + 1))}</div>)}
+            {tracks.map((track, index) => <button type="button" className={"track-name track-name-button " + (selectedId === track.id ? "selected" : "")} key={track.id} onClick={() => setSelectedId(track.id)} aria-pressed={selectedId === track.id}><span>{index === 0 ? <Video size={14} /> : <Waves size={14} />}</span>{track.name ?? ("Track " + (index + 1))}</button>)}
             {!tracks.length && <div className="track-name muted">No tracks yet</div>}
           </div><div className="track-lanes">
             {tracks.map(track => <div className="track-lane" key={track.id} onDragOver={event => event.preventDefault()} onDrop={event => handleDrop(event, track.id)}>{clips.filter(clip => clip.parentId === track.id).map(renderClip)}</div>)}
