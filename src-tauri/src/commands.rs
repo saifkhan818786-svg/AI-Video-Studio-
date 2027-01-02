@@ -664,4 +664,57 @@ mod tests {
         );
         reopened.close().unwrap();
     }
+
+    
+    #[test]
+    fn deleting_a_clip_is_journaled_and_can_be_undone() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("delete-clip.avs");
+        let mut store = Store::create(
+            &path,
+            "Delete Clip",
+            ProjectConfig { fps_num: 25, fps_den: 1, sample_rate: 48_000 },
+        ).unwrap();
+        let track_id = execute(
+            &mut store,
+            "Create track",
+            vec![Command::CreateTrackAuto { name: "Video 1".into() }],
+        ).unwrap().affected_entities.remove(0);
+        let asset_id = execute(
+            &mut store,
+            "Create asset",
+            vec![Command::CreateAssetAuto { name: "source.mp4".into() }],
+        ).unwrap().affected_entities.remove(0);
+        let rate = FrameRate::new(25, 1).unwrap();
+        let clip_id = execute(
+            &mut store,
+            "Create clip",
+            vec![Command::CreateClipAuto {
+                track_id: EntityId(track_id),
+                asset_id: EntityId(asset_id),
+                start_ticks: frames_to_ticks(0, rate).unwrap().get(),
+                source_in_ticks: frames_to_ticks(0, rate).unwrap().get(),
+                source_out_ticks: frames_to_ticks(100, rate).unwrap().get(),
+            }],
+        ).unwrap().affected_entities.remove(0);
+
+        execute(
+            &mut store,
+            "Delete clip",
+            vec![Command::DeleteEntity { entity_id: EntityId(clip_id.clone()) }],
+        ).unwrap();
+        assert!(!snapshot(&store).unwrap().entities.iter().any(|entity| entity.id == clip_id));
+
+        let undo_target = store.next_undo_revision().unwrap().unwrap();
+        let expected_revision = store.info().unwrap().revision;
+        store.undo(
+            undo_target,
+            expected_revision,
+            &Uuid::new_v4().to_string(),
+            CommandOrigin::Ui,
+            "Undo clip deletion",
+        ).unwrap();
+        assert!(snapshot(&store).unwrap().entities.iter().any(|entity| entity.id == clip_id));
+        store.close().unwrap();
+    }
 }
