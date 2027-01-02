@@ -1266,7 +1266,6 @@ fn backup_restore_rejects_wrong_application_id_without_publishing() {
     assert_eq!(restore_temps, 0);
 }
 
-
 #[test]
 fn store_opens_project_relative_and_external_media_as_retained_handles() {
     use std::io::Read;
