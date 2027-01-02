@@ -12,20 +12,6 @@ on:
       - "vite.config.ts"
       - ".github/workflows/part2-tauri.yml"
       - "ai-video-studio-core-v0.1.5/**"
-  push:
-    branches:
-      - "feature/part2-tauri-rust-integration"
-    paths:
-      - "src/**"
-      - "src-tauri/**"
-      - "package.json"
-      - "package-lock.json"
-      - "index.html"
-      - "tsconfig.json"
-      - "vite.config.ts"
-      - ".github/workflows/part2-tauri.yml"
-      - "ai-video-studio-core-v0.1.5/**"
-
 permissions:
   contents: read
 
