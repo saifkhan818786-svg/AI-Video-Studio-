@@ -509,10 +509,7 @@ pub fn restore_project(
 }
 
 #[tauri::command]
-pub fn media_availability(
-    state: State<'_, AppState>,
-    asset_id: String,
-) -> Result<String, String> {
+pub fn media_availability(state: State<'_, AppState>, asset_id: String) -> Result<String, String> {
     let mut guard = project_lock(&state)?;
     let status = require_store(&mut guard)?
         .media_availability(&EntityId(asset_id))
