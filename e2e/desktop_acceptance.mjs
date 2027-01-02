@@ -61,8 +61,8 @@ async function click(selector) {
   const windowId = found.stdout.trim().split("\n").at(-1);
   const geometry = spawnSync("xdotool", ["getwindowgeometry", "--shell", windowId], { encoding: "utf8" });
   if (geometry.status !== 0) throw new Error("Could not read the editor window geometry");
-  const originX = Number(geometry.stdout.match(/^X=(\\d+)/m)?.[1] || 0);
-  const originY = Number(geometry.stdout.match(/^Y=(\\d+)/m)?.[1] || 0);
+  const originX = Number(geometry.stdout.match(/^X=(\d+)/m)?.[1] || 0);
+  const originY = Number(geometry.stdout.match(/^Y=(\d+)/m)?.[1] || 0);
   const focus = spawnSync("xdotool", ["windowfocus", "--sync", windowId], { stdio: "inherit" });
   if (focus.status !== 0) throw new Error("Could not focus the AI Video Studio window");
   const move = spawnSync("xdotool", ["mousemove", "--sync", String(originX + point.x), String(originY + point.y)], { stdio: "inherit" });
