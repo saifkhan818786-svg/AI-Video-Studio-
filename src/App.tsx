@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { Clapperboard, FilePlus2, FolderOpen, HardDriveDownload, Import, Layers3, Play, Plus, Redo2, Scissors, Settings2, Sparkles, Undo2, Video, Waves, X } from "lucide-react";
+import { Clapperboard, FilePlus2, FolderOpen, HardDriveDownload, Import, Layers3, Play, Plus, Redo2, Save, Scissors, Settings2, Sparkles, Undo2, Video, Waves, X } from "lucide-react";
 import "./styles.css";
 
 type ProjectInfo = { projectId: string; name: string; revision: number; nextId: number; cleanShutdown: boolean };
@@ -66,6 +66,11 @@ function App() {
   const closeProject = async () => await run("Project closed", async () => {
     await invoke("close_project"); setProject(null); setSelectedId(null);
   });
+
+  const saveProject = async () => {
+    const info = await run<ProjectInfo>("Project saved to the .avs database", () => invoke<ProjectInfo>("save_project"));
+    if (info) setProject(current => current ? { ...current, info } : current);
+  };
 
   const importMedia = async () => {
     const paths = await open({ multiple: true, directory: false, filters: [{ name: "Video, audio and images", extensions: ["mp4","mov","m4v","mkv","webm","wav","mp3","m4a","aac","png","jpg","jpeg","webp"] }] });
@@ -185,6 +190,7 @@ function App() {
         <button onClick={openProject} disabled={busy}><FolderOpen size={16} /> Open</button>
         <button onClick={importMedia} disabled={!project || busy}><Import size={16} /> Import</button>
         <button onClick={closeProject} disabled={!project || busy}>Close</button>
+        <button onClick={saveProject} disabled={!project || busy}><Save size={16} /> Save</button>
         <button onClick={makeBackup} disabled={!project || busy}><HardDriveDownload size={16} /> Backup</button>
         <button onClick={restoreBackup} disabled={!!project || busy}>Restore</button>
         <button className="ai-button" onClick={() => setAiOpen(value => !value)}><Sparkles size={16} /> AI Board</button>
