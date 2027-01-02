@@ -16,28 +16,32 @@ fs.mkdirSync(artifacts, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function installDialogBridge() {
-  await driver.executeScript((projectPath, mediaPath, backupPath, restoredPath) => {
-    const internals = window.__TAURI_INTERNALS__;
-    if (!internals || typeof internals.invoke !== "function") {
-      throw new Error("Tauri invoke bridge is unavailable in the desktop webview");
-    }
-    const originalInvoke = internals.invoke.bind(internals);
-    const savePaths = [projectPath, backupPath, restoredPath];
-    const openPaths = [mediaPath, projectPath, backupPath];
-    internals.invoke = async (command, args, options) => {
-      if (command === "plugin:dialog|save") {
-        const selected = savePaths.shift();
-        if (!selected) throw new Error("Unexpected extra native save-dialog request");
-        return selected;
-      }
-      if (command === "plugin:dialog|open") {
-        const selected = openPaths.shift();
-        if (!selected) throw new Error("Unexpected extra native open-dialog request");
-        return args?.options?.multiple ? [selected] : selected;
-      }
-      return originalInvoke(command, args, options);
-    };
-  }, project, media, backup, restored);
+  await driver.executeScript(
+    `const internals = window.__TAURI_INTERNALS__;
+     if (!internals || typeof internals.invoke !== "function") {
+       throw new Error("Tauri invoke bridge is unavailable in the desktop webview");
+     }
+     const originalInvoke = internals.invoke.bind(internals);
+     const savePaths = [arguments[0], arguments[2], arguments[3]];
+     const openPaths = [arguments[1], arguments[0], arguments[2]];
+     internals.invoke = async (command, args, options) => {
+       if (command === "plugin:dialog|save") {
+         const selected = savePaths.shift();
+         if (!selected) throw new Error("Unexpected extra native save-dialog request");
+         return selected;
+       }
+       if (command === "plugin:dialog|open") {
+         const selected = openPaths.shift();
+         if (!selected) throw new Error("Unexpected extra native open-dialog request");
+         return args?.options?.multiple ? [selected] : selected;
+       }
+       return originalInvoke(command, args, options);
+     };
+     window.__AVS_E2E_DIALOG_BRIDGE = true;`,
+    project, media, backup, restored,
+  );
+  const installed = await driver.executeScript("return window.__AVS_E2E_DIALOG_BRIDGE === true");
+  assert.equal(installed, true, "test file-picker bridge was not installed");
 }
 
 async function click(selector) {
