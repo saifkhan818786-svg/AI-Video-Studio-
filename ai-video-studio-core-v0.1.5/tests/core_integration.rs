@@ -23,6 +23,125 @@ fn batch(tx: &str, expected_revision: i64, commands: Vec<Command>) -> CommandBat
 }
 
 #[test]
+fn rust_owned_entity_ids_are_transactional_monotonic_and_undo_safe() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("automatic-ids.avs");
+    let mut store = Store::create(&path, "Automatic IDs", config()).unwrap();
+
+    let preview = batch(
+        "auto-preview",
+        0,
+        vec![Command::CreateTrackAuto {
+            name: "Preview only".into(),
+        }],
+    );
+    let preview_result = store.dry_run(&preview).unwrap();
+    assert_eq!(
+        preview_result.affected_entities,
+        vec![EntityId("e1".into())]
+    );
+    assert_eq!(store.info().unwrap().next_id, 1);
+
+    let first = batch(
+        "auto-track-1",
+        0,
+        vec![Command::CreateTrackAuto {
+            name: "Video".into(),
+        }],
+    );
+    let first_receipt = store.execute(&first).unwrap();
+    assert_eq!(first_receipt.affected_entities, vec![EntityId("e1".into())]);
+    assert_eq!(store.info().unwrap().next_id, 2);
+    let replay = store.execute(&first).unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.affected_entities, vec![EntityId("e1".into())]);
+
+    store
+        .undo(1, 1, "auto-undo-1", CommandOrigin::Ui, "Undo auto ID")
+        .unwrap();
+    assert_eq!(store.info().unwrap().next_id, 2);
+
+    let second = batch(
+        "auto-track-2",
+        2,
+        vec![Command::CreateTrackAuto {
+            name: "Video 2".into(),
+        }],
+    );
+    let second_receipt = store.execute(&second).unwrap();
+    assert_eq!(
+        second_receipt.affected_entities,
+        vec![EntityId("e2".into())]
+    );
+
+    let linked_entities = batch(
+        "auto-asset-clip",
+        3,
+        vec![
+            Command::CreateAssetAuto {
+                name: "Source media".into(),
+            },
+            Command::CreateClipAuto {
+                track_id: EntityId("e2".into()),
+                start_ticks: 0,
+                source_in_ticks: 0,
+                source_out_ticks: 141_120_000,
+            },
+        ],
+    );
+    let linked_receipt = store.execute(&linked_entities).unwrap();
+    assert_eq!(
+        linked_receipt.affected_entities,
+        vec![EntityId("e3".into()), EntityId("e4".into())]
+    );
+    assert_eq!(store.info().unwrap().next_id, 5);
+
+    let ids: Vec<String> = {
+        let connection = Connection::open(&path).unwrap();
+        let mut statement = connection
+            .prepare("SELECT entity_id FROM entities ORDER BY entity_id")
+            .unwrap();
+        statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(ids, vec!["e2", "e3", "e4"]);
+    store.close().unwrap();
+}
+
+#[test]
+fn rust_owned_entity_ids_skip_collisions_with_legacy_ids() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("automatic-id-collision.avs");
+    let mut store = Store::create(&path, "Automatic ID collision", config()).unwrap();
+    let legacy = batch(
+        "legacy-e1",
+        0,
+        vec![Command::CreateTrack {
+            track: EntityDraft {
+                id: EntityId("e1".into()),
+                name: "Legacy".into(),
+            },
+        }],
+    );
+    store.execute(&legacy).unwrap();
+
+    let automatic = batch(
+        "automatic-after-legacy",
+        1,
+        vec![Command::CreateAssetAuto {
+            name: "Media".into(),
+        }],
+    );
+    let receipt = store.execute(&automatic).unwrap();
+    assert_eq!(receipt.affected_entities, vec![EntityId("e2".into())]);
+    assert_eq!(store.info().unwrap().next_id, 3);
+    store.close().unwrap();
+}
+
+#[test]
 fn create_open_edit_noop_idempotency_undo_and_redo() {
     let temp = tempdir().unwrap();
     let path = temp.path().join("project.avs");

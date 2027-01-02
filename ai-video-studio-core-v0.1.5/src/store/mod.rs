@@ -653,6 +653,18 @@ fn validate_batch(batch: &CommandBatch) -> Result<()> {
     }
     for command in &batch.commands {
         match command {
+            Command::CreateTrackAuto { name } | Command::CreateAssetAuto { name } => {
+                validate_text(name, 200, 800)?;
+            }
+            Command::CreateClipAuto {
+                track_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => {
+                validate_entity_id(track_id)?;
+                validate_clip_times(*start_ticks, *source_in_ticks, *source_out_ticks)?;
+            }
             Command::CreateTrack { track } | Command::CreateAsset { asset: track } => {
                 validate_entity_id(&track.id)?;
                 validate_text(&track.name, 200, 800)?;
@@ -773,11 +785,51 @@ fn apply_commands(
 ) -> Result<BTreeMap<String, Option<EntityRecord>>> {
     let mut before = BTreeMap::new();
     for command in commands {
-        let id = command_entity_id(command);
-        before
-            .entry(id.0.clone())
-            .or_insert(load_entity(connection, &id.0)?);
+        if let Some(id) = command_entity_id(command) {
+            remember_before(connection, &mut before, id)?;
+        }
         match command {
+            Command::CreateTrackAuto { name } => {
+                let id = allocate_entity_id(connection)?;
+                remember_before(connection, &mut before, &id)?;
+                insert_named_entity(
+                    connection,
+                    &EntityDraft {
+                        id,
+                        name: name.clone(),
+                    },
+                    EntityKind::Track,
+                )?;
+            }
+            Command::CreateAssetAuto { name } => {
+                let id = allocate_entity_id(connection)?;
+                remember_before(connection, &mut before, &id)?;
+                insert_named_entity(
+                    connection,
+                    &EntityDraft {
+                        id,
+                        name: name.clone(),
+                    },
+                    EntityKind::Asset,
+                )?;
+            }
+            Command::CreateClipAuto {
+                track_id,
+                start_ticks,
+                source_in_ticks,
+                source_out_ticks,
+            } => {
+                let id = allocate_entity_id(connection)?;
+                remember_before(connection, &mut before, &id)?;
+                insert_clip(
+                    connection,
+                    &id,
+                    track_id,
+                    *start_ticks,
+                    *source_in_ticks,
+                    *source_out_ticks,
+                )?;
+            }
             Command::CreateTrack { track } => {
                 insert_named_entity(connection, track, EntityKind::Track)?
             }
@@ -799,27 +851,14 @@ fn apply_commands(
                 start_ticks,
                 source_in_ticks,
                 source_out_ticks,
-            } => {
-                require_entity(connection, track_id, "track")?;
-                let data = serde_json::json!({
-                    "id": id.0,
-                    "kind": "clip",
-                    "track_id": track_id.0,
-                    "start_ticks": start_ticks,
-                    "source_in_ticks": source_in_ticks,
-                    "source_out_ticks": source_out_ticks
-                });
-                insert_record(
-                    connection,
-                    &EntityRecord {
-                        entity_id: id.0.clone(),
-                        kind: "clip".into(),
-                        parent_id: Some(track_id.0.clone()),
-                        parent_kind: Some("track".into()),
-                        data_json: canonical_json(&data)?,
-                    },
-                )?;
-            }
+            } => insert_clip(
+                connection,
+                id,
+                track_id,
+                *start_ticks,
+                *source_in_ticks,
+                *source_out_ticks,
+            )?,
             Command::MoveClip {
                 clip_id,
                 track_id,
@@ -882,14 +921,81 @@ fn apply_commands(
     Ok(before)
 }
 
-fn command_entity_id(command: &Command) -> &EntityId {
+fn remember_before(
+    connection: &Connection,
+    before: &mut BTreeMap<String, Option<EntityRecord>>,
+    id: &EntityId,
+) -> Result<()> {
+    before
+        .entry(id.0.clone())
+        .or_insert(load_entity(connection, &id.0)?);
+    Ok(())
+}
+
+fn allocate_entity_id(connection: &Connection) -> Result<EntityId> {
+    loop {
+        let next_id: i64 = connection.query_row(
+            "SELECT next_id FROM project WHERE singleton_id=1",
+            [],
+            |row| row.get(0),
+        )?;
+        let following = next_id.checked_add(1).ok_or(CoreError::LimitExceeded)?;
+        let candidate = format!("e{next_id}");
+        connection.execute(
+            "UPDATE project SET next_id=?1 WHERE singleton_id=1",
+            [following],
+        )?;
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM entities WHERE entity_id=?1)",
+            [&candidate],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            return Ok(EntityId(candidate));
+        }
+    }
+}
+
+fn insert_clip(
+    connection: &Connection,
+    id: &EntityId,
+    track_id: &EntityId,
+    start_ticks: i64,
+    source_in_ticks: i64,
+    source_out_ticks: i64,
+) -> Result<()> {
+    require_entity(connection, track_id, "track")?;
+    let data = serde_json::json!({
+        "id": id.0,
+        "kind": "clip",
+        "track_id": track_id.0,
+        "start_ticks": start_ticks,
+        "source_in_ticks": source_in_ticks,
+        "source_out_ticks": source_out_ticks
+    });
+    insert_record(
+        connection,
+        &EntityRecord {
+            entity_id: id.0.clone(),
+            kind: "clip".into(),
+            parent_id: Some(track_id.0.clone()),
+            parent_kind: Some("track".into()),
+            data_json: canonical_json(&data)?,
+        },
+    )
+}
+
+fn command_entity_id(command: &Command) -> Option<&EntityId> {
     match command {
-        Command::CreateTrack { track } => &track.id,
-        Command::RenameTrack { track_id, .. } => track_id,
-        Command::CreateAsset { asset } => &asset.id,
-        Command::CreateClip { id, .. } => id,
-        Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => clip_id,
-        Command::DeleteEntity { entity_id } => entity_id,
+        Command::CreateTrackAuto { .. }
+        | Command::CreateAssetAuto { .. }
+        | Command::CreateClipAuto { .. } => None,
+        Command::CreateTrack { track } => Some(&track.id),
+        Command::RenameTrack { track_id, .. } => Some(track_id),
+        Command::CreateAsset { asset } => Some(&asset.id),
+        Command::CreateClip { id, .. } => Some(id),
+        Command::MoveClip { clip_id, .. } | Command::TrimClip { clip_id, .. } => Some(clip_id),
+        Command::DeleteEntity { entity_id } => Some(entity_id),
     }
 }
 
