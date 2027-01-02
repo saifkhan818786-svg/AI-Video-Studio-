@@ -23,35 +23,45 @@ was not implemented or tested.
 
 ## Implemented
 
-- Versioned STRICT SQLite schema, application ID/version checks, schema
-  fingerprint verification, atomic temporary-file creation, and `.avs` storage.
+- Versioned STRICT SQLite schema (currently v2), application ID/version checks,
+  schema fingerprint verification, atomic temporary-file creation, and .avs storage.
+- Automatic v1-to-v2 project upgrade for the relational clip-to-source-asset link;
+  legacy clips remain readable without a source link.
 - Per-connection foreign key, recursive trigger, trusted-schema, defensive-mode,
   and busy-timeout configuration/verification; an OS-backed exclusive project
   lock released automatically when the process exits.
-- A typed Rust command engine for track, asset, and clip create/update/delete,
-  revision checking, idempotent retries, dry runs, snapshots, undo, and redo.
-- `BEGIN IMMEDIATE` transactions, pre-commit `foreign_key_check`, rollback on
+- Typed Rust command engine for track, asset, and clip creation/update/delete,
+  transaction-owned monotonic entity IDs, revision checking, idempotent retries,
+  dry runs, snapshots, undo, and redo.
+- Clip-to-asset referential integrity enforced by SQLite, including consistency
+  between the relational source_asset_id column and canonical entity JSON.
+- Transaction commit/rollback outcome reconciliation for ambiguous SQLite errors.
+- Read-only entity lookup and stable entity listing APIs for future timeline and
+  media-bin UI consumers; reads do not change the project revision or journal.
+- BEGIN IMMEDIATE transactions, pre-commit foreign_key_check, rollback on
   validation/SQL errors, and no-op batch rejection without a revision change.
 - Strict JSON parsing/canonicalization that rejects duplicate keys and floating
   point values; SQL triggers enforce those constraints on both insert and update.
 - Integer-only timeline limits and timebase conversion.
 - Python validation scripts plus Rust unit and filesystem-backed integration
-  tests.
+  tests; GitHub Actions verifies formatting, compilation, tests, and Clippy.
 
 ## Known gaps (not represented as complete)
 
-This implementation does not yet satisfy every item in the v0.1.4 design
-contract. It has no generated/local-reference ID allocator,
-crash/disk-full/commit-outcome-unknown recovery protocol, backup and restore
-contract, project-size warning, randomized model-based history test, or Windows
-locking validation. System-origin edits currently use the same
-undoable journal path as UI/AI edits. The command set is intentionally limited
-and does not implement all illustrative product operations or media paths.
-WAL is not enabled. These gaps keep the format and implementation provisional.
+The Rust core is still a storage/command foundation, not a usable video editor.
+It has no media file path or relinking model, media metadata/probing, safe media
+file operations, thumbnail or waveform cache, proxy generation, playback/preview,
+render/export pipeline, Tauri bindings, or React timeline/media-bin UI. The
+read-only entity API is the first boundary intended for those future UI consumers.
+
+Further core hardening remains: backup/restore contract, project-size warning,
+randomized model-based history tests, Windows locking validation, and a defined
+policy for non-undoable system-origin edits. WAL is not enabled. The .avs
+format and implementation remain provisional until these gaps are addressed.
 
 ## Build and verification
 
-Requires Python 3.12+, Rust 1.82+, and Cargo. SQLite is bundled for the Rust
+Requires Python 3.12+, Rust 1.89+, and Cargo. SQLite is bundled for the Rust
 crate; the Python suite uses the interpreter's SQLite build.
 
 ```sh

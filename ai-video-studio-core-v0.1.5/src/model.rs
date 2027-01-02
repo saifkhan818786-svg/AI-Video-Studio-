@@ -22,6 +22,17 @@ impl EntityKind {
     }
 }
 
+/// Read-only snapshot of one authoritative entity row in the project database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntitySnapshot {
+    pub id: EntityId,
+    pub kind: EntityKind,
+    pub parent_id: Option<EntityId>,
+    pub source_asset_id: Option<EntityId>,
+    /// Canonical JSON payload. Exposed as text so callers cannot mutate project state.
+    pub data_json: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandOrigin {

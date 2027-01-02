@@ -1,5 +1,6 @@
 use avs_core::{
-    Command, CommandBatch, CommandOrigin, CoreError, EntityDraft, EntityId, ProjectConfig, Store,
+    Command, CommandBatch, CommandOrigin, CoreError, EntityDraft, EntityId, EntityKind,
+    ProjectConfig, Store,
 };
 use rusqlite::Connection;
 use tempfile::tempdir;
@@ -575,5 +576,61 @@ fn entity_control_characters_are_rejected_before_sql() {
         Err(CoreError::InvalidCommand(_))
     ));
     assert_eq!(store.info().unwrap().revision, 0);
+    store.close().unwrap();
+}
+
+#[test]
+fn read_only_entity_queries_return_stable_timeline_and_media_relationships() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("entity-read-api.avs");
+    let mut store = Store::create(&path, "Entity Read API", config()).unwrap();
+    let create = batch(
+        "entity-read-create",
+        0,
+        vec![
+            Command::CreateTrackAuto {
+                name: "Video 1".into(),
+            },
+            Command::CreateAssetAuto {
+                name: "Camera original".into(),
+            },
+            Command::CreateClipAuto {
+                track_id: EntityId("e1".into()),
+                asset_id: EntityId("e2".into()),
+                start_ticks: 141_120_000,
+                source_in_ticks: 0,
+                source_out_ticks: 282_240_000,
+            },
+        ],
+    );
+    store.execute(&create).unwrap();
+    let revision_before_reads = store.info().unwrap().revision;
+
+    let all = store.list_entities(None).unwrap();
+    assert_eq!(
+        all.iter().map(|entity| entity.kind).collect::<Vec<_>>(),
+        vec![EntityKind::Track, EntityKind::Clip, EntityKind::Asset]
+    );
+    assert_eq!(
+        all.iter()
+            .map(|entity| entity.id.0.as_str())
+            .collect::<Vec<_>>(),
+        vec!["e1", "e3", "e2"]
+    );
+
+    let clips = store.list_entities(Some(EntityKind::Clip)).unwrap();
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0].parent_id.as_ref().unwrap().0, "e1");
+    assert_eq!(clips[0].source_asset_id.as_ref().unwrap().0, "e2");
+    assert!(clips[0].data_json.contains("\"source_asset_id\":\"e2\""));
+
+    let asset = store.get_entity(&EntityId("e2".into())).unwrap().unwrap();
+    assert_eq!(asset.kind, EntityKind::Asset);
+    assert_eq!(asset.source_asset_id, None);
+    assert!(store
+        .get_entity(&EntityId("missing".into()))
+        .unwrap()
+        .is_none());
+    assert_eq!(store.info().unwrap().revision, revision_before_reads);
     store.close().unwrap();
 }
