@@ -284,6 +284,37 @@ impl Store {
         Ok(snapshots)
     }
 
+    /// Open an asset's media as a retained, read-only capability handle.
+    ///
+    /// Project-relative files are constrained to the project directory.
+    /// External absolute files are opened relative to their selected parent
+    /// directory; the returned handle can be passed to preview/render workers
+    /// without reopening an ambient path.
+    pub fn open_asset_media(&self, asset_id: &EntityId) -> Result<cap_std::fs::File> {
+        validate_entity_id(asset_id)?;
+        let entity = require_entity(&self.connection, asset_id, "asset")?;
+        let data = parse_strict_json(&entity.data_json)?;
+        let Some(value) = data.get("media_location") else {
+            return Err(CoreError::InvalidCommand(
+                "asset has no linked media file".into(),
+            ));
+        };
+        let location: MediaLocation = serde_json::from_value(value.clone())?;
+        validate_media_location_syntax(&location)?;
+
+        match location.kind {
+            MediaLocationKind::ProjectRelative => {
+                let root = self.path.parent().unwrap_or_else(|| Path::new("."));
+                crate::safe_fs::SafeProjectMediaRoot::open(root)?
+                    .open_read(&location.path)
+                    .map_err(Into::into)
+            }
+            MediaLocationKind::ExternalAbsolute => {
+                crate::safe_fs::open_external_read(&location.path).map_err(Into::into)
+            }
+        }
+    }
+
     /// Inspect an asset's current locator without changing project state.
     pub fn media_availability(&self, asset_id: &EntityId) -> Result<MediaAvailability> {
         validate_entity_id(asset_id)?;
