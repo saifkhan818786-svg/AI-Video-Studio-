@@ -6,7 +6,6 @@ on:
       - "src/**"
       - "src-tauri/**"
       - "e2e/**"
-      - "wdio.conf.mjs"
       - "package.json"
       - "package-lock.json"
       - "index.html"
@@ -112,46 +111,52 @@ jobs:
   interactive-e2e:
     name: Interactive Tauri desktop editing journey
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Install Linux desktop and WebDriver dependencies
+      - name: Install Linux desktop, native-dialog and WebDriver dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb xdotool dbus-x11
+          command -v WebKitWebDriver
+          command -v xdotool
       - uses: actions/setup-node@v4
         with:
           node-version: 24.22.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@1.85.1
       - name: Generate reproducible frontend lockfile
         run: |
           node -e "require('node:fs').rmSync('package-lock.json', { force: true })"
           npm install --package-lock-only --ignore-scripts
-      - name: Install frontend and WebDriver dependencies
+      - name: Install frontend dependencies
         run: npm ci
-      - name: Build test-only Tauri desktop binary
-        env:
-          VITE_AVS_WDIO: "1"
-        run: npm run tauri -- build --debug --no-bundle --features wdio --config src-tauri/tauri.e2e.conf.json
-      - name: Run interactive editing, history, persistence and backup journey
+      - name: Install Selenium client
+        run: python -m pip install selenium==4.38.0
+      - name: Install official Tauri WebDriver
+        run: cargo install tauri-driver --locked
+      - name: Build debug Tauri desktop application
+        run: npm run tauri -- build --debug --no-bundle
+      - name: Run native desktop editing journey
         env:
           AVS_E2E_PROJECT: ${{ runner.temp }}/avs-gui-e2e.avs
           AVS_E2E_MEDIA: ${{ runner.temp }}/acceptance-fixture.mp4
           AVS_E2E_BACKUP: ${{ runner.temp }}/avs-gui-e2e-backup.avs
           AVS_E2E_RESTORED: ${{ runner.temp }}/avs-gui-e2e-restored.avs
-          TAURI_WEBDRIVER_PORT: "4445"
+          AVS_E2E_ARTIFACTS: artifacts
           XDG_RUNTIME_DIR: ${{ runner.temp }}/xdg-runtime
         run: |
-          mkdir -p "$XDG_RUNTIME_DIR"
+          mkdir -p "$XDG_RUNTIME_DIR" artifacts
           chmod 700 "$XDG_RUNTIME_DIR"
-          printf 'AI Video Studio WebDriver fixture\n' > "$AVS_E2E_MEDIA"
-          xvfb-run -a npm run test:e2e
-      - name: Upload WebDriver acceptance diagnostics
+          printf 'AI Video Studio native GUI fixture\n' > "$AVS_E2E_MEDIA"
+          dbus-run-session -- xvfb-run -a python e2e/desktop_acceptance.py
+      - name: Upload native GUI screenshots and driver logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: part2-interactive-e2e-diagnostics
-          path: |
-            artifacts/**
-            test-results/**
+          name: part2-native-gui-acceptance-diagnostics
+          path: artifacts/**
           if-no-files-found: ignore
           retention-days: 7
