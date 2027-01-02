@@ -2140,4 +2140,33 @@ mod tests {
             "test"
         );
     }
+
+    #[test]
+    fn backup_and_restore_real_filesystem_parent_errors_leave_no_partial_outputs() {
+        let directory = tempfile::tempdir().unwrap();
+        let source_path = directory.path().join("source.avs");
+        let backup_path = directory.path().join("source-backup.avs");
+        let blocked_parent = directory.path().join("not-a-directory");
+        fs::write(&blocked_parent, b"regular file, not a directory").unwrap();
+
+        let source = Store::create(&source_path, "Filesystem failure", test_project_config()).unwrap();
+        let source_before = source.info().unwrap();
+        let source_bytes_before = fs::read(&source_path).unwrap();
+        let backup_error = source.backup_to(blocked_parent.join("backup.avs"));
+        assert!(backup_error.is_err());
+        assert_eq!(source.info().unwrap(), source_before);
+        assert_eq!(fs::read(&source_path).unwrap(), source_bytes_before);
+        assert_no_temp_files(directory.path(), ".backup.tmp");
+
+        source.backup_to(&backup_path).unwrap();
+        source.close().unwrap();
+        let backup_before = fs::read(&backup_path).unwrap();
+        let restore_error =
+            Store::restore_from(&backup_path, blocked_parent.join("restore.avs"));
+        assert!(restore_error.is_err());
+        assert_eq!(fs::read(&backup_path).unwrap(), backup_before);
+        assert_no_temp_files(directory.path(), ".restore.tmp");
+        assert_no_temp_files(directory.path(), ".restore.tmp.lock");
+    }
+
 }
