@@ -601,7 +601,6 @@ mod tests {
         store.close().unwrap();
     }
 
-    
     #[test]
     fn track_rename_undo_redo_and_reopen_round_trip_through_project_snapshot() {
         let directory = tempfile::tempdir().unwrap();
@@ -609,63 +608,98 @@ mod tests {
         let mut store = Store::create(
             &path,
             "Track Round Trip",
-            ProjectConfig { fps_num: 25, fps_den: 1, sample_rate: 48_000 },
-        ).unwrap();
+            ProjectConfig {
+                fps_num: 25,
+                fps_den: 1,
+                sample_rate: 48_000,
+            },
+        )
+        .unwrap();
 
         let track_id = execute(
             &mut store,
             "Create track",
-            vec![Command::CreateTrackAuto { name: "Video 1".into() }],
-        ).unwrap().affected_entities.remove(0);
+            vec![Command::CreateTrackAuto {
+                name: "Video 1".into(),
+            }],
+        )
+        .unwrap()
+        .affected_entities
+        .remove(0);
 
         execute(
             &mut store,
             "Rename track",
-            vec![Command::RenameTrack { track_id: EntityId(track_id.clone()), name: "Main Video".into() }],
-        ).unwrap();
+            vec![Command::RenameTrack {
+                track_id: EntityId(track_id.clone()),
+                name: "Main Video".into(),
+            }],
+        )
+        .unwrap();
         let renamed = snapshot(&store).unwrap();
         assert_eq!(
-            renamed.entities.iter().find(|entity| entity.id == track_id).unwrap().name.as_deref(),
+            renamed
+                .entities
+                .iter()
+                .find(|entity| entity.id == track_id)
+                .unwrap()
+                .name
+                .as_deref(),
             Some("Main Video")
         );
 
         let undo_target = store.next_undo_revision().unwrap().unwrap();
         let expected_revision = store.info().unwrap().revision;
-        store.undo(
-            undo_target,
-            expected_revision,
-            &Uuid::new_v4().to_string(),
-            CommandOrigin::Ui,
-            "Undo track rename",
-        ).unwrap();
+        store
+            .undo(
+                undo_target,
+                expected_revision,
+                &Uuid::new_v4().to_string(),
+                CommandOrigin::Ui,
+                "Undo track rename",
+            )
+            .unwrap();
         let undone = snapshot(&store).unwrap();
         assert_eq!(
-            undone.entities.iter().find(|entity| entity.id == track_id).unwrap().name.as_deref(),
+            undone
+                .entities
+                .iter()
+                .find(|entity| entity.id == track_id)
+                .unwrap()
+                .name
+                .as_deref(),
             Some("Video 1")
         );
 
         let redo_target = store.next_redo_revision().unwrap().unwrap();
         let expected_revision = store.info().unwrap().revision;
-        store.redo(
-            redo_target,
-            expected_revision,
-            &Uuid::new_v4().to_string(),
-            CommandOrigin::Ui,
-            "Redo track rename",
-        ).unwrap();
+        store
+            .redo(
+                redo_target,
+                expected_revision,
+                &Uuid::new_v4().to_string(),
+                CommandOrigin::Ui,
+                "Redo track rename",
+            )
+            .unwrap();
         store.save().unwrap();
         store.close().unwrap();
 
         let mut reopened = Store::open(&path).unwrap();
         let restored = snapshot(&reopened).unwrap();
         assert_eq!(
-            restored.entities.iter().find(|entity| entity.id == track_id).unwrap().name.as_deref(),
+            restored
+                .entities
+                .iter()
+                .find(|entity| entity.id == track_id)
+                .unwrap()
+                .name
+                .as_deref(),
             Some("Main Video")
         );
         reopened.close().unwrap();
     }
 
-    
     #[test]
     fn deleting_a_clip_is_journaled_and_can_be_undone() {
         let directory = tempfile::tempdir().unwrap();
@@ -673,18 +707,33 @@ mod tests {
         let mut store = Store::create(
             &path,
             "Delete Clip",
-            ProjectConfig { fps_num: 25, fps_den: 1, sample_rate: 48_000 },
-        ).unwrap();
+            ProjectConfig {
+                fps_num: 25,
+                fps_den: 1,
+                sample_rate: 48_000,
+            },
+        )
+        .unwrap();
         let track_id = execute(
             &mut store,
             "Create track",
-            vec![Command::CreateTrackAuto { name: "Video 1".into() }],
-        ).unwrap().affected_entities.remove(0);
+            vec![Command::CreateTrackAuto {
+                name: "Video 1".into(),
+            }],
+        )
+        .unwrap()
+        .affected_entities
+        .remove(0);
         let asset_id = execute(
             &mut store,
             "Create asset",
-            vec![Command::CreateAssetAuto { name: "source.mp4".into() }],
-        ).unwrap().affected_entities.remove(0);
+            vec![Command::CreateAssetAuto {
+                name: "source.mp4".into(),
+            }],
+        )
+        .unwrap()
+        .affected_entities
+        .remove(0);
         let rate = FrameRate::new(25, 1).unwrap();
         let clip_id = execute(
             &mut store,
@@ -696,25 +745,45 @@ mod tests {
                 source_in_ticks: frames_to_ticks(0, rate).unwrap().get(),
                 source_out_ticks: frames_to_ticks(100, rate).unwrap().get(),
             }],
-        ).unwrap().affected_entities.remove(0);
+        )
+        .unwrap()
+        .affected_entities
+        .remove(0);
 
         execute(
             &mut store,
             "Delete clip",
-            vec![Command::DeleteEntity { entity_id: EntityId(clip_id.clone()) }],
-        ).unwrap();
-        assert!(!snapshot(&store).unwrap().entities.iter().any(|entity| entity.id == clip_id));
+            vec![Command::DeleteEntity {
+                entity_id: EntityId(clip_id.clone()),
+            }],
+        )
+        .unwrap();
+        assert!(
+            !snapshot(&store)
+                .unwrap()
+                .entities
+                .iter()
+                .any(|entity| entity.id == clip_id)
+        );
 
         let undo_target = store.next_undo_revision().unwrap().unwrap();
         let expected_revision = store.info().unwrap().revision;
-        store.undo(
-            undo_target,
-            expected_revision,
-            &Uuid::new_v4().to_string(),
-            CommandOrigin::Ui,
-            "Undo clip deletion",
-        ).unwrap();
-        assert!(snapshot(&store).unwrap().entities.iter().any(|entity| entity.id == clip_id));
+        store
+            .undo(
+                undo_target,
+                expected_revision,
+                &Uuid::new_v4().to_string(),
+                CommandOrigin::Ui,
+                "Undo clip deletion",
+            )
+            .unwrap();
+        assert!(
+            snapshot(&store)
+                .unwrap()
+                .entities
+                .iter()
+                .any(|entity| entity.id == clip_id)
+        );
         store.close().unwrap();
     }
 }
