@@ -25,6 +25,16 @@ pub fn run() {
             commands::restore_project,
             commands::media_availability
         ])
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                let state = window.state::<AppState>();
+                if let Ok(mut guard) = state.project.lock() {
+                    if let Some(store) = guard.take() {
+                        let _ = store.close();
+                    }
+                }
+            }
+        })
         .run(tauri::generate_context!())
         .expect("error while running AI Video Studio");
 }
