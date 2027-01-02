@@ -23,8 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: avs-core-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  group: avs-core-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   refresh-lockfile:
