@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { Builder, By, Capabilities, until } from "selenium-webdriver";
 
 const root = process.cwd();
@@ -15,12 +15,29 @@ fs.mkdirSync(artifacts, { recursive: true });
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function nativePath(pathToSelect) {
-  // GTK native chooser: Ctrl+L focuses the location field.
-  spawnSync("xdotool", ["key", "--clearmodifiers", "ctrl+l"], { stdio: "inherit" });
-  spawnSync("xdotool", ["type", "--clearmodifiers", "--delay", "1", pathToSelect], { stdio: "inherit" });
-  spawnSync("xdotool", ["key", "Return"], { stdio: "inherit" });
-  return sleep(900);
+async function installDialogBridge() {
+  await driver.executeScript((projectPath, mediaPath, backupPath, restoredPath) => {
+    const internals = window.__TAURI_INTERNALS__;
+    if (!internals || typeof internals.invoke !== "function") {
+      throw new Error("Tauri invoke bridge is unavailable in the desktop webview");
+    }
+    const originalInvoke = internals.invoke.bind(internals);
+    const savePaths = [projectPath, backupPath, restoredPath];
+    const openPaths = [mediaPath, projectPath, backupPath];
+    internals.invoke = async (command, args, options) => {
+      if (command === "plugin:dialog|save") {
+        const selected = savePaths.shift();
+        if (!selected) throw new Error("Unexpected extra native save-dialog request");
+        return selected;
+      }
+      if (command === "plugin:dialog|open") {
+        const selected = openPaths.shift();
+        if (!selected) throw new Error("Unexpected extra native open-dialog request");
+        return args?.options?.multiple ? [selected] : selected;
+      }
+      return originalInvoke(command, args, options);
+    };
+  }, project, media, backup, restored);
 }
 
 async function click(selector) {
