@@ -123,6 +123,23 @@ Do not turn every error into a generic success-shaped response. For
 `PublishedButNotDurable`, the destination file already exists; the UI must
 show its path and must not blindly retry as though nothing was published.
 
+## Media file-handle protocol
+
+- Use `Store::open_asset_media(asset_id)` to obtain a read-only media
+  file handle after checking the asset's locator and availability.
+- Keep the returned handle in the Rust media/preview layer. Do not send a
+  filesystem path to the frontend and then reopen it from JavaScript.
+- Project-relative opens are rooted at the directory containing the `.avs`
+  project and reject traversal or symlink escape.
+- External absolute paths are opened relative to the selected parent directory
+  capability. The final path component cannot redirect access outside that
+  selected parent through a symlink.
+- A file handle is a snapshot of the opened file object: if the user relinks the
+  asset later, consumers must request a new handle rather than assume an old
+  handle tracks the new locator.
+- This API is read-only. Managed-media copy/move/write operations are not part
+  of the current core contract.
+
 ## Undo/Redo UI protocol
 
 1. Read `ProjectInfo.revision`, `next_undo_revision`, and
