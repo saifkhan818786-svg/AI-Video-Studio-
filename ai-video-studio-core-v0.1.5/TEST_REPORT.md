@@ -2,8 +2,8 @@
 
 Status: **PASS on Linux, Windows, and macOS** for the Part 1 Rust core hardening commit.
 
-- Exact verified commit: `fded5946c8d2649b7aed4b06ab6b0a49711db1b9`
-- GitHub Actions run: [#53261667583](https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/53261667583)
+- Exact verified commit: `d42d69a518d8e9f3d688b770e3b96dd925c188f4`
+- GitHub Actions run: [#53262203241](https://github.com/saifkhan818786-svg/AI-Video-Studio-/actions/runs/53262203241)
 - Matrix: `ubuntu-latest`, `windows-latest`, `macos-26-intel`
 - Rust toolchain: 1.85.1
 - Result: all three jobs completed successfully.
