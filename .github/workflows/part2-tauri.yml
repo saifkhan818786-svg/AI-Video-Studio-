@@ -136,7 +136,7 @@ jobs:
       - name: Install Selenium client
         run: python -m pip install selenium==4.38.0
       - name: Install official Tauri WebDriver
-        run: cargo install tauri-driver --locked
+        run: cargo install tauri-driver --version 2.0.6 --locked
       - name: Build debug Tauri desktop application
         run: npm run tauri -- build --debug --no-bundle
       - name: Run native desktop editing journey
