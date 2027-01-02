@@ -6,7 +6,7 @@ import "./styles.css";
 
 type ProjectInfo = { projectId: string; name: string; revision: number; nextId: number; cleanShutdown: boolean };
 type ProjectConfig = { fpsNum: number; fpsDen: number; sampleRate: number };
-type Entity = { id: string; kind: "asset" | "track" | "clip"; parentId: string | null; sourceAssetId: string | null; data: Record<string, unknown>; name: string | null; startFrame: number | null; sourceInFrame: number | null; sourceOutFrame: number | null; mediaStatus: string | null };
+type Entity = { id: string; kind: "asset" | "track" | "clip"; parentId: string | null; sourceAssetId: string | null; name: string | null; startFrame: number | null; sourceInFrame: number | null; sourceOutFrame: number | null; mediaStatus: string | null };
 type Snapshot = { info: ProjectInfo; config: ProjectConfig; entities: Entity[]; undoTarget: number | null; redoTarget: number | null };
 type Receipt = { transactionId: string; revision: number; affectedEntities: string[]; replayed: boolean };
 const FILTERS = [{ name: "AI Video Studio project", extensions: ["avs"] }];
@@ -167,7 +167,14 @@ function App() {
   };
 
   const history = async (direction: "undo" | "redo") => {
-    const result = await run<Receipt>(direction === "undo" ? "Undo complete" : "Redo complete", () => invoke<Receipt>(direction === "undo" ? "undo_project" : "redo_project"));
+    if (!project || busy) return;
+    const targetRevision = direction === "undo" ? project.undoTarget : project.redoTarget;
+    if (targetRevision === null) return;
+    const expectedRevision = project.info.revision;
+    const result = await run<Receipt>(
+      direction === "undo" ? "Undo complete" : "Redo complete",
+      () => invoke<Receipt>(direction === "undo" ? "undo_project" : "redo_project", { targetRevision, expectedRevision })
+    );
     if (result) await refresh();
   };
 
