@@ -307,7 +307,7 @@ fn external_media_open_permits_symlink_target_inside_selected_parent() {
     let selected_root = tempfile::tempdir().unwrap();
     let target = selected_root.path().join("target.mov");
     std::fs::write(&target, b"inside").unwrap();
-    symlink(&target, selected_root.path().join("alias.mov")).unwrap();
+    symlink("target.mov", selected_root.path().join("alias.mov")).unwrap();
 
     let path = selected_root.path().join("alias.mov");
     let mut file = open_external_read(path.to_str().unwrap()).unwrap();
@@ -325,7 +325,7 @@ fn external_media_open_permits_windows_file_symlink_inside_selected_parent() {
     let selected_root = tempfile::tempdir().unwrap();
     let target = selected_root.path().join("target.mov");
     std::fs::write(&target, b"inside").unwrap();
-    symlink_file(&target, selected_root.path().join("alias.mov")).unwrap();
+    symlink_file("target.mov", selected_root.path().join("alias.mov")).unwrap();
 
     let path = selected_root.path().join("alias.mov");
     let mut file = open_external_read(path.to_str().unwrap()).unwrap();
