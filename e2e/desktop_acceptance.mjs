@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { Builder, By, Capabilities, until } from "selenium-webdriver";
+
+const root = process.cwd();
+const application = path.resolve(root, "src-tauri/target/debug/ai-video-studio");
+const project = process.env.AVS_E2E_PROJECT;
+const media = process.env.AVS_E2E_MEDIA;
+const backup = process.env.AVS_E2E_BACKUP;
+const restored = process.env.AVS_E2E_RESTORED;
+const artifacts = process.env.AVS_E2E_ARTIFACTS || "artifacts";
+fs.mkdirSync(artifacts, { recursive: true });
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function nativePath(pathToSelect) {
+  // GTK native chooser: Ctrl+L focuses the location field.
+  spawnSync("xdotool", ["key", "--clearmodifiers", "ctrl+l"], { stdio: "inherit" });
+  spawnSync("xdotool", ["type", "--clearmodifiers", "--delay", "1", pathToSelect], { stdio: "inherit" });
+  spawnSync("xdotool", ["key", "Return"], { stdio: "inherit" });
+  return sleep(900);
+}
+
+async function click(selector) {
+  const element = await driver.findElement(By.css(selector));
+  // WebKitWebDriver currently lacks native element-click support; DOM click
+  // through executeScript is supported by the official Tauri WebDriver bridge.
+  await driver.executeScript("arguments[0].click()", element);
+}
+
+async function setValue(selector, value) {
+  const element = await driver.findElement(By.css(selector));
+  await driver.executeScript(
+    `const el = arguments[0];
+     const value = arguments[1];
+     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+     setter.call(el, value);
+     el.dispatchEvent(new Event("input", { bubbles: true }));
+     el.dispatchEvent(new Event("change", { bubbles: true }));
+     el.blur();`,
+    element,
+    String(value),
+  );
+}
+
+async function waitText(selector, expected) {
+  await driver.wait(async () => {
+    try {
+      return (await driver.findElement(By.css(selector)).getText()).includes(expected);
+    } catch {
+      return false;
+    }
+  }, 20000, `Timed out waiting for ${selector} to contain "${expected}"`);
+}
+
+async function main() {
+  assert.ok(fs.existsSync(application), `Tauri binary missing: ${application}`);
+  assert.ok(fs.existsSync(media), `Media fixture missing: ${media}`);
+
+  const driverLog = fs.createWriteStream(path.join(artifacts, "tauri-driver.log"));
+  const tauriDriver = spawn(
+    "tauri-driver",
+    ["--port", "4444", "--native-port", "4445"],
+    { env: { ...process.env, RUST_LOG: "tauri_driver=debug" }, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  tauriDriver.stdout.pipe(driverLog);
+  tauriDriver.stderr.pipe(driverLog);
+  let driver;
+
+  try {
+    // Do not probe the raw TCP socket: tauri-driver proxies connections to
+    // WebKitWebDriver. Selenium's first HTTP request creates the session.
+    await sleep(2000);
+    const capabilities = new Capabilities();
+    capabilities.set("tauri:options", { application });
+    capabilities.setBrowserName("wry");
+    driver = await new Builder()
+      .withCapabilities(capabilities)
+      .usingServer("http://127.0.0.1:4444/")
+      .build();
+
+    const wait = new (await import("selenium-webdriver")).WebDriverWait(driver, 20000);
+    const heading = "header .project-heading h1";
+    await wait.until(until.elementTextIs(driver.findElement(By.css(heading)), "No project open"));
+
+    // Create a real .avs project through the New button and native save dialog.
+    await click("header .top-actions button:nth-of-type(1)");
+    await nativePath(project);
+    await waitText(heading, "avs-gui-e2e");
+
+    // Import fixture media through the real native file chooser.
+    await click("header .top-actions button:nth-of-type(3)");
+    await nativePath(media);
+    await waitText(".asset-row", "acceptance-fixture.mp4");
+
+    // Add a track/clip and trim from the Inspector.
+    await click('button[title="Add to timeline"]');
+    const clip = 'button[title*="drag to move"]';
+    await driver.wait(until.elementLocated(By.css(clip)), 20000);
+    await click(clip);
+    await setValue("#source-in-frame", 10);
+    await setValue("#source-out-frame", 100);
+    await click(".inspector-content button.primary-wide");
+    await waitText(clip, "90f");
+
+    // Exercise Rust-backed undo and redo.
+    await click('button[aria-label="Undo (Ctrl+Z)"]');
+    await click('button[aria-label="Redo (Ctrl+Shift+Z)"]');
+
+    // Add and rename a second track.
+    await click(".timeline-actions button:last-of-type");
+    await driver.wait(async () => (await driver.findElements(By.css(".track-name-button"))).length === 2, 20000);
+    await click(".track-name-button:nth-of-type(2)");
+    await setValue("#track-name", "Audio Guide");
+    await click(".inspector-content button.primary-wide");
+    await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
+
+    // AI Board open/close and timeline zoom controls.
+    await click("header .top-actions button:last-of-type");
+    await waitText(".ai-panel h3", "AI planning is not connected yet");
+    await click('.ai-panel button[aria-label="Close AI panel"]');
+    await click('button[aria-label="Zoom timeline out"]');
+    await waitText(".zoom-readout", "35s");
+    await click('button[aria-label="Zoom timeline in"]');
+    await waitText(".zoom-readout", "30s");
+
+    // Save and create a validated backup through the native save chooser.
+    await click("header .top-actions button:nth-of-type(5)");
+    await click("header .top-actions button:nth-of-type(6)");
+    await nativePath(backup);
+    await waitText(".statusbar", "Validated backup created");
+
+    // Close and reopen the original SQLite-backed .avs project.
+    await click("header .top-actions button:nth-of-type(4)");
+    await click("header .top-actions button:nth-of-type(2)");
+    await nativePath(project);
+    await waitText(heading, "avs-gui-e2e");
+    await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
+
+    // Restore the validated backup to a separate destination.
+    await click("header .top-actions button:nth-of-type(4)");
+    await click("header .top-actions button:nth-of-type(7)");
+    await nativePath(backup);
+    await nativePath(restored);
+    await waitText(heading, "avs-gui-e2e");
+    await waitText(".track-name-button:nth-of-type(2)", "Audio Guide");
+
+    console.log("PASS: native Tauri UI create/import/trim/history/track/save/reopen/backup/restore.");
+  } catch (error) {
+    if (driver) {
+      try {
+        const screenshot = await driver.takeScreenshot();
+        fs.writeFileSync(path.join(artifacts, "desktop-acceptance-failure.png"), screenshot, "base64");
+      } catch {}
+    }
+    throw error;
+  } finally {
+    if (driver) {
+      try { await driver.quit(); } catch {}
+    }
+    tauriDriver.kill("SIGTERM");
+    await sleep(300);
+    driverLog.end();
+  }
+}
+
+await main();
