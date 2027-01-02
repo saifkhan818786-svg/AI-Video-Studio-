@@ -16,6 +16,7 @@ The desktop app is under active integration:
 - The Save button and Ctrl+S explicitly flush the committed `.avs` database; each successful edit is already committed transactionally.
 - The UI reads snapshots from Rust and never accesses SQLite or the filesystem directly.
 - Timeline edits are submitted as integer frame positions; Rust converts them to the project's authoritative integer tick timebase.
+- Timeline zoom adjusts the visible range and ruler; tracks are selectable for rename, and clip deletion is undoable.
 - Media files are linked in place; this milestone does not copy them into the project.
 
 ## Build
