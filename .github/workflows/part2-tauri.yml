@@ -114,7 +114,7 @@ jobs:
       - name: Install Linux desktop, native-dialog and WebDriver dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb dbus-x11
+          sudo apt-get install -y libwebkit2gtk-4.1-dev webkitgtk-webdriver libayatana-appindicator3-dev librsvg2-dev patchelf build-essential curl wget file libxdo-dev libssl-dev xvfb xdotool dbus-x11
           command -v WebKitWebDriver
       - uses: actions/setup-node@v4
         with:
@@ -151,7 +151,7 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR" artifacts
           chmod 700 "$XDG_RUNTIME_DIR"
           printf 'AI Video Studio native GUI fixture\n' > "$AVS_E2E_MEDIA"
-          xvfb-run -a dbus-run-session -- node e2e/desktop_acceptance.mjs
+          xvfb-run -a --server-args='-screen 0 1920x1080x24' dbus-run-session -- node e2e/desktop_acceptance.mjs
       - name: Upload native GUI screenshots and driver logs
         if: always()
         uses: actions/upload-artifact@v4
