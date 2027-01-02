@@ -280,3 +280,22 @@ fn external_media_open_reads_regular_files_and_rejects_directories() {
 
     assert!(open_external_read(selected_root.path().to_str().unwrap()).is_err());
 }
+
+
+#[cfg(windows)]
+#[test]
+fn external_media_open_rejects_windows_file_symlink_escape() {
+    use std::os::windows::fs::symlink_file;
+
+    let selected_root = tempfile::tempdir().unwrap();
+    let outside_root = tempfile::tempdir().unwrap();
+    std::fs::write(outside_root.path().join("secret.mov"), b"outside").unwrap();
+    symlink_file(
+        outside_root.path().join("secret.mov"),
+        selected_root.path().join("escape.mov"),
+    )
+    .unwrap();
+
+    let path = selected_root.path().join("escape.mov");
+    assert!(open_external_read(path.to_str().unwrap()).is_err());
+}
