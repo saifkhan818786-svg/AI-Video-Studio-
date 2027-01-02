@@ -342,6 +342,26 @@ pub fn import_media(state: State<'_, AppState>, path: String) -> Result<CommandR
 }
 
 #[tauri::command]
+pub fn relink_media(
+    state: State<'_, AppState>,
+    asset_id: String,
+    path: String,
+) -> Result<CommandReceiptDto, String> {
+    let mut guard = project_lock(&state)?;
+    execute(
+        require_store(&mut guard)?,
+        "Relink media",
+        vec![Command::SetAssetLocation {
+            asset_id: EntityId(asset_id),
+            location: MediaLocation {
+                kind: MediaLocationKind::ExternalAbsolute,
+                path,
+            },
+        }],
+    )
+}
+
+#[tauri::command]
 pub fn create_clip(
     state: State<'_, AppState>,
     track_id: String,
